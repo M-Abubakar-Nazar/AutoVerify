@@ -17,11 +17,61 @@
     {
         <div class="alert alert-success">@message</div>
     }
+    @if (TempData["SellerError"] is string error)
+    {
+        <div class="alert alert-danger">@error</div>
+    }
+
+    <section class="card shadow-sm mb-5" aria-labelledby="managed-sale-heading">
+        <div class="card-body">
+            <h2 id="managed-sale-heading" class="h4">Sell It For Me</h2>
+            <p class="text-muted">Managed marketing is optional and does not guarantee a sale. Each request requires the bilingual agreement.</p>
+            @if (Model.Cars.Any(car => car.Status == "Available"))
+            {
+                <details class="mb-3"><summary>Read bilingual agreement draft (@AutoVerifyMVC.Models.ManagedSaleAgreement.CurrentVersion)</summary>
+                    <div class="border rounded p-3 mt-2"><h3 class="h6">English draft</h3><p>@AutoVerifyMVC.Models.ManagedSaleAgreement.English</p><h3 class="h6">اردو مسودہ</h3><p dir="rtl">@AutoVerifyMVC.Models.ManagedSaleAgreement.Urdu</p></div>
+                </details>
+                <div class="row g-3">
+                @foreach (var car in Model.Cars.Where(car => car.Status == "Available"))
+                {
+                    <div class="col-md-6 col-xl-4"><div class="border rounded p-3 h-100"><strong>@car.ModelYear @car.Make @car.Model</strong><div class="small text-muted mb-2">Your listing price: PKR @car.Price.ToString("N0")</div>
+                        <form asp-action="RequestManagedSale" method="post">
+                            @Html.AntiForgeryToken()<input type="hidden" name="listingId" value="@car.Id" />
+                            <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="acceptAgreement" value="true" required id="agreement-@car.Id" /><label class="form-check-label small" for="agreement-@car.Id">I have read and accept the bilingual draft agreement for review, version @AutoVerifyMVC.Models.ManagedSaleAgreement.CurrentVersion.</label></div>
+                            <button class="btn btn-outline-primary btn-sm" type="submit">Request managed evaluation</button>
+                        </form>
+                    </div></div>
+                }
+                </div>
+            }
+            @if (Model.ManagedSaleCases.Count > 0)
+            {
+                <h3 class="h6 mt-4">Your managed-sale cases</h3>
+                <div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Vehicle</th><th>Status</th><th>Estimate / guide</th><th>Timeline / settlement</th><th>Action</th></tr></thead><tbody>
+                @foreach (var sale in Model.ManagedSaleCases)
+                {
+                    <tr><td>@sale.CarListing.ModelYear @sale.CarListing.Make @sale.CarListing.Model</td><td>@sale.Status</td><td>@if (sale.EstimatedMarketValue is decimal mv) { <span>Market PKR @mv.ToString("N0")<br />Suggested PKR @sale.SuggestedAskMinimum?.ToString("N0")–@sale.SuggestedAskMaximum?.ToString("N0")</span> }</td><td>@if (sale.MarketingStartedAtUtc is DateTime started) { <span>Started @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(started).ToString("MMM d, yyyy")<br />Mandate ends @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(sale.MandateEndsAtUtc!.Value).ToString("MMM d, yyyy")</span> } @if (sale.SettlementStatus is not null) { <div>@sale.SettlementStatus · Net PKR @sale.SellerNetPayout.ToString("N0")</div> }</td><td>
+                    @if (sale.Status == "AwaitingSellerAcceptance")
+                    {
+                        <form asp-action="RespondToManagedEstimate" method="post" class="d-flex gap-2 align-items-end flex-wrap">@Html.AntiForgeryToken()<input type="hidden" name="caseId" value="@sale.Id" /><input type="hidden" name="accept" value="true" /><div><label class="form-label small">Asking price PKR</label><input class="form-control form-control-sm" name="askingPrice" type="number" min="@sale.SuggestedAskMinimum" max="@sale.SuggestedAskMaximum" step="1000" required /></div><button class="btn btn-sm btn-primary" type="submit">Accept guide</button></form>
+                        <form asp-action="RespondToManagedEstimate" method="post" class="mt-2">@Html.AntiForgeryToken()<input type="hidden" name="caseId" value="@sale.Id" /><input type="hidden" name="accept" value="false" /><button class="btn btn-sm btn-outline-secondary" type="submit">Decline</button></form>
+                    }
+                    @if (sale.Status is "ActiveMarketing" or "ExtendedFreePeriod")
+                    {
+                        <form asp-action="RequestManagedSaleCancellation" method="post" class="mt-2">@Html.AntiForgeryToken()<input type="hidden" name="caseId" value="@sale.Id" /><input class="form-control form-control-sm mb-1" name="reason" maxlength="500" placeholder="Why are you requesting cancellation?" required /><button class="btn btn-sm btn-outline-danger" type="submit">Request cancellation</button></form>
+                        <form asp-action="ReportManagedIndependentSale" method="post" class="mt-2">@Html.AntiForgeryToken()<input type="hidden" name="caseId" value="@sale.Id" /><input class="form-control form-control-sm mb-1" name="reason" maxlength="500" placeholder="Independent sale details" required /><button class="btn btn-sm btn-outline-warning" type="submit">Report an independent sale</button></form>
+                    }
+                    </td></tr>
+                }
+                </tbody></table></div>
+            }
+        </div>
+    </section>
 
     <section id="add-vehicle-form" class="card shadow-sm mb-5" aria-labelledby="add-listing-heading">
         <div class="card-body">
             <h2 id="add-listing-heading" class="h4 mb-3">Add a vehicle listing</h2>
-            <form asp-action="CreateListing" method="post" class="row g-3">
+            <form asp-action="CreateListing" method="post" enctype="multipart/form-data" class="row g-3">
                 @Html.AntiForgeryToken()
                 <div asp-validation-summary="All" class="text-danger"></div>
                 <div class="col-md-4"><label asp-for="CreateListing.Make" class="form-label"></label><input asp-for="CreateListing.Make" class="form-control" /><span asp-validation-for="CreateListing.Make" class="text-danger small"></span></div>
@@ -30,10 +80,19 @@
                 <div class="col-md-2"><label asp-for="CreateListing.ModelYear" class="form-label">Year</label><input asp-for="CreateListing.ModelYear" class="form-control" /><span asp-validation-for="CreateListing.ModelYear" class="text-danger small"></span></div>
                 <div class="col-md-3"><label asp-for="CreateListing.Price" class="form-label">Price (PKR)</label><input asp-for="CreateListing.Price" class="form-control" /><span asp-validation-for="CreateListing.Price" class="text-danger small"></span></div>
                 <div class="col-md-3"><label asp-for="CreateListing.MileageKm" class="form-label">Mileage (km)</label><input asp-for="CreateListing.MileageKm" class="form-control" /></div>
+                <div class="col-md-3"><label asp-for="CreateListing.EngineCapacityCc" class="form-label"></label><input asp-for="CreateListing.EngineCapacityCc" class="form-control" type="number" min="1" max="10000" /><span asp-validation-for="CreateListing.EngineCapacityCc" class="text-danger small"></span></div>
+                <div class="col-md-4"><label asp-for="CreateListing.Location" class="form-label"></label><input asp-for="CreateListing.Location" class="form-control" placeholder="City or area" /><span asp-validation-for="CreateListing.Location" class="text-danger small"></span></div>
+                <div class="col-md-4"><label asp-for="CreateListing.BodyType" class="form-label"></label><select asp-for="CreateListing.BodyType" class="form-select"><option value="">Select body type</option><option>Sedan</option><option>Hatchback</option><option>SUV</option><option>Crossover</option><option>Pickup</option><option>Van</option><option>Coupe</option><option>Wagon</option><option>Other</option></select><span asp-validation-for="CreateListing.BodyType" class="text-danger small"></span></div>
+                <div class="col-12 d-flex flex-wrap gap-4">
+                    <div class="form-check"><input asp-for="CreateListing.IsImported" class="form-check-input" /><label asp-for="CreateListing.IsImported" class="form-check-label">Seller declares imported</label></div>
+                    <div class="form-check"><input asp-for="CreateListing.IsFourWheelDrive" class="form-check-input" /><label asp-for="CreateListing.IsFourWheelDrive" class="form-check-label">4x4</label></div>
+                    <div class="form-check"><input asp-for="CreateListing.IsElectricVehicle" class="form-check-input" /><label asp-for="CreateListing.IsElectricVehicle" class="form-check-label">Electric vehicle</label></div>
+                </div>
                 <div class="col-md-4"><label asp-for="CreateListing.Engine" class="form-label"></label><input asp-for="CreateListing.Engine" class="form-control" /></div>
                 <div class="col-md-4"><label asp-for="CreateListing.Transmission" class="form-label"></label><input asp-for="CreateListing.Transmission" class="form-control" /></div>
-                <div class="col-md-4"><label asp-for="CreateListing.FuelType" class="form-label">Fuel type</label><input asp-for="CreateListing.FuelType" class="form-control" /></div>
-                <div class="col-md-6"><label asp-for="CreateListing.ImagePath" class="form-label">Vehicle photo</label><select asp-for="CreateListing.ImagePath" class="form-select"><option value="/assets/images/Default.png">Use default photo</option><option value="/assets/images/alto.png">Suzuki Alto</option><option value="/assets/images/civic.png">Honda Civic</option><option value="/assets/images/corolla.png">Toyota Corolla</option><option value="/assets/images/kia.png">Kia Sportage</option><option value="/assets/images/LandCruiser.png">Toyota Land Cruiser</option><option value="/assets/images/Sonata%20Linen.png">Hyundai Sonata</option></select><span asp-validation-for="CreateListing.ImagePath" class="text-danger small"></span></div>
+                <div class="col-md-4"><label asp-for="CreateListing.FuelType" class="form-label">Powertrain / fuel type</label><select asp-for="CreateListing.FuelType" class="form-select"><option>Petrol</option><option>Diesel</option><option>Hybrid</option><option>Electric</option><option>LPG</option><option>Other</option></select></div>
+                <div class="col-md-6"><label asp-for="CreateListing.ImagePath" class="form-label">Main vehicle photo</label><select asp-for="CreateListing.ImagePath" class="form-select"><option value="/assets/images/Default.png">Use default photo</option><option value="/assets/images/alto.png">Suzuki Alto</option><option value="/assets/images/civic.png">Honda Civic</option><option value="/assets/images/corolla.png">Toyota Corolla</option><option value="/assets/images/kia.png">Kia Sportage</option><option value="/assets/images/LandCruiser.png">Toyota Land Cruiser</option><option value="/assets/images/Sonata%20Linen.png">Hyundai Sonata</option></select><span asp-validation-for="CreateListing.ImagePath" class="text-danger small"></span></div>
+                <div class="col-md-6"><label asp-for="CreateListing.Images" class="form-label">Additional vehicle photos</label><input asp-for="CreateListing.Images" class="form-control" type="file" accept="image/jpeg,image/png,image/webp" multiple /><div class="form-text">JPEG, PNG, or WebP; up to 8 photos total, 5 MB each.</div></div>
                 <div class="col-12"><label asp-for="CreateListing.Description" class="form-label"></label><textarea asp-for="CreateListing.Description" class="form-control" rows="3"></textarea><span asp-validation-for="CreateListing.Description" class="text-danger small"></span></div>
                 <div class="col-12"><button class="btn btn-primary" type="submit">Publish listing</button></div>
             </form>
@@ -65,11 +124,29 @@
             @await Html.PartialAsync("_SellerInquiries", Model.Inquiries)
         </div>
     </section>
+
+    <section class="card shadow-sm mt-4" aria-labelledby="reschedule-requests-heading">
+        <div class="card-body"><h2 id="reschedule-requests-heading" class="h4">Buyer reschedule proposals</h2>
+            @if (Model.PendingReschedules.Count == 0) { <p class="text-muted mb-0">No reschedule requests awaiting your response.</p> }
+            else
+            {
+                <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Vehicle</th><th>Buyer</th><th>Current time</th><th>Proposed time / reason</th><th>Decision</th></tr></thead><tbody>
+                @foreach (var request in Model.PendingReschedules)
+                {
+                    <tr><td>@request.CarInquiry.CarListing.ModelYear @request.CarInquiry.CarListing.Make @request.CarInquiry.CarListing.Model</td><td>@request.CarInquiry.Buyer.FullName</td><td>@AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(request.PreviousAppointmentAtUtc).ToString("MMM d, yyyy h:mm tt")</td><td>@AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(request.ProposedAppointmentAtUtc).ToString("MMM d, yyyy h:mm tt")<br /><span class="small">@request.BuyerReason</span></td><td>
+                        <form asp-action="RespondToInspectionReschedule" method="post" class="mb-2">@Html.AntiForgeryToken()<input type="hidden" name="rescheduleId" value="@request.Id" /><input type="hidden" name="accept" value="true" /><input class="form-control form-control-sm mb-1" name="note" maxlength="500" placeholder="Optional note" /><button class="btn btn-sm btn-success" type="submit">Confirm proposed time</button></form>
+                        <form asp-action="RespondToInspectionReschedule" method="post">@Html.AntiForgeryToken()<input type="hidden" name="rescheduleId" value="@request.Id" /><input type="hidden" name="accept" value="false" /><input class="form-control form-control-sm mb-1" name="note" maxlength="500" placeholder="Reason to decline" required /><button class="btn btn-sm btn-outline-danger" type="submit">Decline</button></form>
+                    </td></tr>
+                }
+                </tbody></table></div>
+            }
+        </div>
+    </section>
 </main>
 
 @section Scripts {
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
-    <script>
+    <script nonce="@(Context.Items["CspNonce"])">
         (() => {
             const statusUrl = '@Url.Action("UpdateListingStatus", "Dashboard")';
 

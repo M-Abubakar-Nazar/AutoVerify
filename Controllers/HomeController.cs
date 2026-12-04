@@ -1,7 +1,11 @@
 using System.Diagnostics;
 using AutoVerifyMVC.Data.Repositories;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using AutoVerifyMVC.Models;
+using AutoVerifyMVC.Data;
+using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
 
 namespace AutoVerifyMVC.Controllers;
 
@@ -9,40 +13,69 @@ public class HomeController : Controller
 {
     private const int HomePageSize = 6;
     private readonly ICarRepository _carRepository;
+    private readonly ApplicationDbContext _dbContext;
 
-    public HomeController(ICarRepository carRepository)
+    public HomeController(ICarRepository carRepository, ApplicationDbContext dbContext)
     {
         _carRepository = carRepository;
+        _dbContext = dbContext;
     }
 
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
         var model = await _carRepository.GetPublicListingsAsync(null, null, 0, HomePageSize, cancellationToken);
+        await SetFavoriteIdsAsync(cancellationToken);
         return View(model);
     }
 
-    [HttpGet]
+    [HttpGet, EnableRateLimiting("browse")]
     public async Task<IActionResult> SearchCars(
-        string? searchTerm, string? priceRange, CancellationToken cancellationToken)
+        string? searchTerm, string? priceRange, CarSearchFilters filters, CancellationToken cancellationToken)
     {
         var model = await _carRepository.GetPublicListingsAsync(
-            searchTerm, priceRange, 0, HomePageSize, cancellationToken);
+            searchTerm, priceRange, 0, HomePageSize, cancellationToken, filters);
+        await SetFavoriteIdsAsync(cancellationToken);
         return PartialView("_HomeCarCards", model);
     }
 
-    [HttpGet]
+    [HttpGet, EnableRateLimiting("browse")]
     public async Task<IActionResult> LoadMoreCars(
-        string? searchTerm, string? priceRange, int skip, CancellationToken cancellationToken)
+        string? searchTerm, string? priceRange, int skip, CarSearchFilters filters, CancellationToken cancellationToken)
     {
         if (skip < 0)
             return BadRequest();
 
         var model = await _carRepository.GetPublicListingsAsync(
-            searchTerm, priceRange, skip, HomePageSize, cancellationToken);
+            searchTerm, priceRange, skip, HomePageSize, cancellationToken, filters);
+        await SetFavoriteIdsAsync(cancellationToken);
         return PartialView("_HomeCarCards", model);
     }
 
     [HttpGet]
+    public async Task<IActionResult> VehicleDetails(int id, CancellationToken cancellationToken)
+    {
+        var vehicle = await _dbContext.CarListings.AsNoTracking()
+            .Include(item => item.Images)
+            .FirstOrDefaultAsync(item => item.Id == id && item.Status == "Available", cancellationToken);
+        if (vehicle is null) return NotFound();
+
+        var canViewReports = User.Identity?.IsAuthenticated == true;
+        var reports = canViewReports
+            ? await _dbContext.InspectionReports.AsNoTracking()
+                .Where(item => item.CarInquiry.CarListingId == id && item.Status == "Published")
+                .Include(item => item.Inspector).Include(item => item.Images)
+                .OrderByDescending(item => item.InspectionDateUtc).ThenByDescending(item => item.Version)
+                .ToListAsync(cancellationToken)
+            : [];
+        var legacyReports = canViewReports
+            ? await _dbContext.CarInquiries.AsNoTracking()
+                .Where(item => item.CarListingId == id && item.Status == "Completed" && !item.Reports.Any())
+                .Include(item => item.Inspector).OrderByDescending(item => item.CompletedAtUtc).ToListAsync(cancellationToken)
+            : [];
+        return View(new VehicleDetailsViewModel { Vehicle = vehicle, ListingImages = vehicle.Images.OrderBy(image => image.CreatedAtUtc).ToList(), PublishedReports = reports, LegacyPublishedReports = legacyReports, CanViewReports = canViewReports });
+    }
+
+    [HttpGet, EnableRateLimiting("browse")]
     public async Task<IActionResult> CarStatuses(CancellationToken cancellationToken)
     {
         var statuses = await _carRepository.GetPublicStatusesAsync(cancellationToken);
@@ -58,5 +91,13 @@ public class HomeController : Controller
     public IActionResult Error()
     {
         return View(new ErrorViewModel { RequestId = Activity.Current?.Id ?? HttpContext.TraceIdentifier });
+    }
+
+    private async Task SetFavoriteIdsAsync(CancellationToken cancellationToken)
+    {
+        var buyerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        ViewData["FavoriteListingIds"] = string.IsNullOrEmpty(buyerId)
+            ? new HashSet<int>()
+            : await _carRepository.GetFavoriteListingIdsAsync(buyerId, cancellationToken);
     }
 }

@@ -1,0 +1,36 @@
+@model AutoVerifyMVC.Models.VehicleConversationsViewModel
+@{
+    ViewData["Title"] = "Vehicle messages";
+}
+<main class="container py-5">
+    <div class="mb-4"><p class="small text-uppercase fw-bold text-primary mb-1">Marketplace messages</p><h1 class="h2">Vehicle conversations</h1><p class="text-muted">Messages stay inside AutoVerify. Do not send passwords, payment details, or sensitive identity documents.</p></div>
+    @if (TempData["MessageSuccess"] is string success) { <div class="alert alert-success">@success</div> }
+    @if (TempData["MessageError"] is string error) { <div class="alert alert-danger">@error</div> }
+    @if (Model.Conversations.Count == 0)
+    {
+        <div class="alert alert-light border">No conversations yet. Buyers can message a seller from an available vehicle’s details page.</div>
+    }
+    else
+    {
+        @foreach (var conversation in Model.Conversations)
+        {
+            <section class="card shadow-sm mb-4" id="conversation-@conversation.Id"><div class="card-header d-flex flex-wrap justify-content-between gap-2"><strong>@conversation.VehicleName</strong><span class="small text-muted">with @conversation.OtherPartyName · updated @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(conversation.UpdatedAtUtc).ToString("MMM d, yyyy h:mm tt")</span></div>
+                <div class="card-body"><div class="d-flex flex-column gap-2 mb-3">
+                    @foreach (var message in conversation.Messages)
+                    {
+                        <article class="border rounded p-2 @(message.IsMine ? "align-self-end bg-light" : "align-self-start")" style="max-width:min(90%,680px)"><div class="small fw-semibold">@message.SenderName <span class="text-muted fw-normal">· @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(message.CreatedAtUtc).ToString("MMM d, h:mm tt")</span></div><div class="text-break">@message.Body</div></article>
+                    }
+                </div>
+                @if (conversation.Messages.Count > 0 && conversation.Messages.Any(message => !message.IsMine))
+                {
+                    <form asp-action="ReplyToVehicleConversation" method="post" class="row g-2"><div class="col"><label class="visually-hidden" for="reply-@conversation.Id">Reply</label><textarea id="reply-@conversation.Id" class="form-control" name="body" maxlength="2000" rows="2" placeholder="Write a reply" required></textarea></div><div class="col-auto align-self-end">@Html.AntiForgeryToken()<input type="hidden" name="conversationId" value="@conversation.Id" /><button class="btn btn-primary" type="submit">Send</button></div></form>
+                }
+                else if (User.IsInRole("Seller") || User.IsInRole("Buyer"))
+                {
+                    <form asp-action="ReplyToVehicleConversation" method="post" class="row g-2"><div class="col"><label class="visually-hidden" for="reply-@conversation.Id">Reply</label><textarea id="reply-@conversation.Id" class="form-control" name="body" maxlength="2000" rows="2" placeholder="Write a reply" required></textarea></div><div class="col-auto align-self-end">@Html.AntiForgeryToken()<input type="hidden" name="conversationId" value="@conversation.Id" /><button class="btn btn-primary" type="submit">Send</button></div></form>
+                }
+                </div>
+            </section>
+        }
+    }
+</main>

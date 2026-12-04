@@ -1,0 +1,14 @@
+@model AutoVerifyMVC.Models.RegistrationNoticeViewModel
+@{ ViewData["Title"] = "Verify your email"; }
+<main class="container py-5"><div class="auth-card p-4 p-md-5 mx-auto" style="max-width:640px">
+    <h1 class="h3">Check your email</h1>
+    @if (Model.EmailDelivered)
+    {
+        <p>We sent a verification link to <strong>@Model.Email</strong>. Your account remains inactive until you confirm ownership of this address. The link expires in three hours.</p>
+    }
+    else
+    {
+        <div class="alert alert-warning">Your account was created, but verification email delivery failed. It has not been activated. Configure SMTP delivery, then request a new verification message.</div>
+    }
+    <a asp-action="ResendConfirmation" class="btn btn-primary">Resend verification email</a>
+</div></main>

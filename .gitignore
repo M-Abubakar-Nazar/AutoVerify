@@ -1,5 +1,7 @@
 bin/
 obj/
+App_Data/InspectionReports/
+wwwroot/uploads/listings/
 # Local publish output (release artifacts belong in deployment storage, not Git).
 [Pp]ublish/
 IISPublish*/

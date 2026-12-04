@@ -1,0 +1,10 @@
+@model AutoVerifyMVC.Models.TwoFactorLoginViewModel
+@{ ViewData["Title"] = "Two-factor verification"; }
+<main class="container py-5"><div class="auth-card p-4 p-md-5 mx-auto" style="max-width:560px">
+    <h1 class="h3">Two-factor verification</h1><p>Enter the current six-digit authenticator code or one unused recovery code.</p>
+    <form asp-action="TwoFactorLogin" method="post">
+        <input asp-for="RememberMe" type="hidden" /><div asp-validation-summary="All" class="text-danger"></div>
+        <label asp-for="Code" class="form-label">Authenticator code</label><input asp-for="Code" class="form-control mb-3" inputmode="numeric" autocomplete="one-time-code" />
+        <button type="submit" class="btn btn-primary">Verify</button>
+    </form>
+</div></main>

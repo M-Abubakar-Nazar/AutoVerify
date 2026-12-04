@@ -5,7 +5,7 @@
 }
 
 <main id="inspector-dashboard" class="container py-5">
-    <div class="mb-4"><p class="text-uppercase small fw-bold text-primary mb-1">Inspector workspace</p><h1 class="h2 mb-1">Inspection desk</h1><p class="text-muted mb-0">Claim a buyer request, inspect the vehicle, and submit a structured report.</p></div>
+    <div class="mb-4"><p class="text-uppercase small fw-bold text-primary mb-1">Inspector workspace</p><h1 class="h2 mb-1">Inspection desk</h1><p class="text-muted mb-0">Review assigned appointments, inspect the vehicle, and submit a structured report.</p></div>
 
     @if (TempData["InspectorMessage"] is string message)
     {
@@ -35,13 +35,13 @@
                 {
                     var imageUrl = string.IsNullOrWhiteSpace(inspection.ImagePath) ? defaultImage : inspection.ImagePath;
                     <div class="col d-flex"><article class="card h-100 w-100 shadow-sm overflow-hidden">
-                        <img src="@imageUrl" onerror="this.onerror=null;this.src='@defaultImage';" alt="@inspection.VehicleName" style="height:210px;width:100%;object-fit:cover" />
+                        <img src="@imageUrl" data-fallback-image="@defaultImage" alt="@inspection.VehicleName" style="height:210px;width:100%;object-fit:cover" />
                         <div class="card-body d-flex flex-column">
                             <span class="badge text-bg-warning align-self-start mb-2">Pending assignment</span>
                             <h3 class="h5">@inspection.VehicleName</h3>
                             <p class="small text-muted mb-1">Buyer: @inspection.BuyerName</p>
                             <p class="small text-muted mb-1">Seller: @inspection.SellerName</p>
-                            <p class="small text-muted">Requested @inspection.CreatedAtUtc.ToLocalTime().ToString("MMM d, yyyy h:mm tt")</p>
+                            <p class="small text-muted">Requested @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(inspection.CreatedAtUtc).ToString("MMM d, yyyy h:mm tt")</p>
                             @if (!string.IsNullOrWhiteSpace(inspection.Message))
                             {
                                 <p class="small">Buyer note: @inspection.Message</p>
@@ -71,20 +71,44 @@
                 {
                     var imageUrl = string.IsNullOrWhiteSpace(inspection.ImagePath) ? defaultImage : inspection.ImagePath;
                     <div class="col d-flex"><article class="card h-100 w-100 shadow-sm overflow-hidden">
-                        <img src="@imageUrl" onerror="this.onerror=null;this.src='@defaultImage';" alt="@inspection.VehicleName" style="height:210px;width:100%;object-fit:cover" />
+                        <img src="@imageUrl" data-fallback-image="@defaultImage" alt="@inspection.VehicleName" style="height:210px;width:100%;object-fit:cover" />
                         <div class="card-body d-flex flex-column">
                             <div class="d-flex justify-content-between gap-2"><h3 class="h5">@inspection.VehicleName</h3><span class="badge @(inspection.Status == "Completed" ? "text-bg-success" : "text-bg-primary")">@inspection.Status</span></div>
                             <p class="small text-muted">Buyer: @inspection.BuyerName · Seller: @inspection.SellerName</p>
-                            @if (inspection.Status == "In Progress")
+                            @if (inspection.Status == "Scheduled")
                             {
-                                <form asp-action="SubmitInspectionReport" method="post" class="mt-auto js-inspector-report-form">
+                                <p class="small text-muted">Appointment: @(inspection.AppointmentAtUtc is DateTime appointment ? AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(appointment).ToString("MMM d, yyyy h:mm tt") : "")</p>
+                                <form asp-action="StartInspection" method="post" class="mt-auto">
+                                    @Html.AntiForgeryToken()<input type="hidden" name="inquiryId" value="@inspection.Id" />
+                                    <button class="btn btn-primary" type="submit">Start inspection</button>
+                                </form>
+                            }
+                            else if (inspection.Status == "In Progress")
+                            {
+                                <form asp-action="SubmitInspectionReport" method="post" enctype="multipart/form-data" class="mt-auto js-inspector-report-form">
                                     @Html.AntiForgeryToken()
                                     <input type="hidden" name="InquiryId" value="@inspection.Id" />
                                     <div class="row g-2">
-                                        <div class="col-sm-6"><label class="form-label small" for="engine-@inspection.Id">Engine</label><select id="engine-@inspection.Id" name="EngineCondition" class="form-select" required><option value="">Select condition</option><option>Good</option><option>Needs attention</option><option>Poor</option></select></div>
-                                        <div class="col-sm-6"><label class="form-label small" for="transmission-@inspection.Id">Transmission</label><select id="transmission-@inspection.Id" name="TransmissionCondition" class="form-select" required><option value="">Select condition</option><option>Good</option><option>Needs attention</option><option>Poor</option></select></div>
-                                        <div class="col-sm-6"><label class="form-label small" for="body-@inspection.Id">Body</label><select id="body-@inspection.Id" name="BodyCondition" class="form-select" required><option value="">Select condition</option><option>Good</option><option>Needs attention</option><option>Poor</option></select></div>
-                                        <div class="col-sm-6"><label class="form-label small" for="brakes-@inspection.Id">Brakes</label><select id="brakes-@inspection.Id" name="BrakesCondition" class="form-select" required><option value="">Select condition</option><option>Good</option><option>Needs attention</option><option>Poor</option></select></div>
+                                        <div class="col-sm-6"><label class="form-label small" for="overall-@inspection.Id">Overall condition</label><select id="overall-@inspection.Id" name="OverallRating" class="form-select" required><option value="">Select condition</option><option>Excellent</option><option>Good</option><option>Poor</option></select></div>
+                                        <div class="col-sm-6"><label class="form-label small" for="engine-@inspection.Id">Engine</label><select id="engine-@inspection.Id" name="EngineCondition" class="form-select" required><option value="">Select condition</option><option>Excellent</option><option>Good</option><option>Poor</option></select></div>
+                                        <div class="col-sm-6"><label class="form-label small" for="transmission-@inspection.Id">Transmission</label><select id="transmission-@inspection.Id" name="TransmissionCondition" class="form-select" required><option value="">Select condition</option><option>Excellent</option><option>Good</option><option>Poor</option></select></div>
+                                        <div class="col-sm-6"><label class="form-label small" for="brakes-@inspection.Id">Brakes</label><select id="brakes-@inspection.Id" name="BrakesCondition" class="form-select" required><option value="">Select condition</option><option>Excellent</option><option>Good</option><option>Poor</option></select></div>
+                                        <div class="col-sm-6"><label class="form-label small" for="suspension-@inspection.Id">Suspension</label><select id="suspension-@inspection.Id" name="SuspensionCondition" class="form-select" required><option value="">Select condition</option><option>Excellent</option><option>Good</option><option>Poor</option></select></div>
+                                        <div class="col-sm-6"><label class="form-label small" for="tyres-@inspection.Id">Tyres</label><select id="tyres-@inspection.Id" name="TyresCondition" class="form-select" required><option value="">Select condition</option><option>Excellent</option><option>Good</option><option>Poor</option></select></div>
+                                        <div class="col-sm-6"><label class="form-label small" for="exterior-@inspection.Id">Exterior / body</label><select id="exterior-@inspection.Id" name="ExteriorCondition" class="form-select" required><option value="">Select condition</option><option>Excellent</option><option>Good</option><option>Poor</option></select></div>
+                                        <div class="col-sm-6"><label class="form-label small" for="interior-@inspection.Id">Interior</label><select id="interior-@inspection.Id" name="InteriorCondition" class="form-select" required><option value="">Select condition</option><option>Excellent</option><option>Good</option><option>Poor</option></select></div>
+                                        <div class="col-sm-6"><label class="form-label small" for="electrical-@inspection.Id">Electrical</label><select id="electrical-@inspection.Id" name="ElectricalCondition" class="form-select" required><option value="">Select condition</option><option>Excellent</option><option>Good</option><option>Poor</option></select></div>
+                                        <div class="col-sm-6"><label class="form-label small" for="lights-@inspection.Id">Lights</label><select id="lights-@inspection.Id" name="LightsCondition" class="form-select" required><option value="">Select condition</option><option>Excellent</option><option>Good</option><option>Poor</option></select></div>
+                                        @if (inspection.IsElectricVehicle)
+                                        {
+                                            <div class="col-12"><strong class="small">EV-specific checklist — required</strong></div>
+                                            <div class="col-sm-4"><label class="form-label small" for="battery-@inspection.Id">Battery health</label><select id="battery-@inspection.Id" name="EvBatteryHealth" class="form-select" required><option value="">Select condition</option><option>Excellent</option><option>Good</option><option>Poor</option></select></div>
+                                            <div class="col-sm-4"><label class="form-label small" for="charging-@inspection.Id">Charging system</label><select id="charging-@inspection.Id" name="EvChargingSystem" class="form-select" required><option value="">Select condition</option><option>Excellent</option><option>Good</option><option>Poor</option></select></div>
+                                            <div class="col-sm-4"><label class="form-label small" for="motor-@inspection.Id">Motor / drivetrain</label><select id="motor-@inspection.Id" name="EvMotorDrivetrain" class="form-select" required><option value="">Select condition</option><option>Excellent</option><option>Good</option><option>Poor</option></select></div>
+                                        }
+                                        <div class="col-sm-4"><label class="form-label small" for="engine-photo-@inspection.Id">Engine photo (required)</label><input id="engine-photo-@inspection.Id" class="form-control form-control-sm" name="EnginePhoto" type="file" accept="image/jpeg,image/png,image/webp" required /></div>
+                                        <div class="col-sm-4"><label class="form-label small" for="interior-photo-@inspection.Id">Interior photo (required)</label><input id="interior-photo-@inspection.Id" class="form-control form-control-sm" name="InteriorPhoto" type="file" accept="image/jpeg,image/png,image/webp" required /></div>
+                                        <div class="col-sm-4"><label class="form-label small" for="body-photo-@inspection.Id">Body photo (required)</label><input id="body-photo-@inspection.Id" class="form-control form-control-sm" name="BodyPhoto" type="file" accept="image/jpeg,image/png,image/webp" required /></div>
                                         <div class="col-12"><label class="form-label small" for="notes-@inspection.Id">Report notes (optional)</label><textarea id="notes-@inspection.Id" name="InspectionNotes" class="form-control" maxlength="2000" rows="3"></textarea></div>
                                     </div>
                                     <button class="btn btn-primary mt-3" type="submit">Submit inspection report</button>
@@ -99,7 +123,7 @@
                                     {
                                         <p class="small mb-0 mt-2">@inspection.InspectionNotes</p>
                                     }
-                                    <p class="small text-muted mb-0 mt-2">Completed @inspection.CompletedAtUtc?.ToLocalTime().ToString("MMM d, yyyy h:mm tt")</p>
+                                    <p class="small text-muted mb-0 mt-2">Completed @(inspection.CompletedAtUtc is DateTime completed ? AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(completed).ToString("MMM d, yyyy h:mm tt") : "")</p>
                                 </div>
                             }
                         </div>
@@ -112,7 +136,7 @@
 
 @section Scripts {
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
-    <script>
+    <script nonce="@(Context.Items["CspNonce"])">
         (() => {
             const dashboardUrl = '@Url.Action("Inspector", "Dashboard")';
 
@@ -148,7 +172,7 @@
             $('#inspector-dashboard').on('submit', '.js-inspector-report-form', function (event) {
                 event.preventDefault();
                 const form = $(this);
-                $.ajax({ url: form.attr('action'), method: 'POST', data: form.serialize() })
+                $.ajax({ url: form.attr('action'), method: 'POST', data: new FormData(form[0]), processData: false, contentType: false })
                     .done(result => refreshDashboard(result.message))
                     .fail(showFailure);
             });

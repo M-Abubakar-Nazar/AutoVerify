@@ -1,0 +1,29 @@
+@model AutoVerifyMVC.Models.NotificationMenuViewModel
+<li class="nav-item dropdown" id="notification-menu">
+    <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+        Notifications <span class="badge text-bg-primary" id="notification-count">@Model.UnreadCount</span>
+    </a>
+    <ul class="dropdown-menu dropdown-menu-end" style="min-width:320px" id="notification-list">
+        @if (Model.Latest.Count == 0)
+        {
+            <li><span class="dropdown-item-text text-muted">No notifications yet.</span></li>
+        }
+        else
+        {
+            foreach (var item in Model.Latest)
+            {
+                <li><span class="dropdown-item-text small">@item.Message<br /><time class="text-muted" datetime="@item.CreatedAtUtc.ToString("O")">@item.CreatedAtUtc.ToLocalTime().ToString("g")</time></span></li>
+            }
+        }
+        @if (Model.UnreadCount > 0)
+        {
+            <li><hr class="dropdown-divider" /></li>
+            <li>
+                <form asp-controller="Notifications" asp-action="MarkAllRead" method="post" class="px-3 py-1">
+                    @Html.AntiForgeryToken()
+                    <button class="btn btn-sm btn-link p-0" type="submit">Mark all as read</button>
+                </form>
+            </li>
+        }
+    </ul>
+</li>

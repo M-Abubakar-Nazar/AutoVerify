@@ -1,0 +1,5 @@
+@model AutoVerifyMVC.Models.EmailRequestNoticeViewModel
+@{ ViewData["Title"] = "Email request"; }
+<main class="container py-5"><div class="auth-card p-4 p-md-5 mx-auto" style="max-width:640px">
+    <h1 class="h3">Request received</h1><p>@Model.Message</p><a asp-action="Login" class="btn btn-outline-primary">Back to sign in</a>
+</div></main>

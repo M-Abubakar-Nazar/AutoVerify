@@ -4,6 +4,14 @@
 }
 
 <main class="container py-5">
+    @if (TempData["BuyerMessage"] is string buyerMessage)
+    {
+        <div class="alert alert-success" role="status">@buyerMessage</div>
+    }
+    @if (TempData["BuyerError"] is string buyerError)
+    {
+        <div class="alert alert-danger" role="alert">@buyerError</div>
+    }
     <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
         <div>
             <p class="text-uppercase small fw-bold text-primary mb-1">Buyer workspace</p>
@@ -12,6 +20,13 @@
         </div>
         <span class="badge text-bg-light border">@Model.Cars.Count vehicle listings</span>
     </div>
+    @if (!User.IsInRole("Seller"))
+    {
+        <section class="alert alert-primary d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4" aria-label="Activate seller account">
+            <div><strong>Want to sell a vehicle?</strong><div class="small">Complete your seller profile to add Seller tools to this same account.</div></div>
+            <a class="btn btn-primary" asp-controller="Account" asp-action="ActivateSeller">Complete seller profile</a>
+        </section>
+    }
 
     <section class="row g-3 mb-4" aria-label="Inspection request summary">
         <div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body"><div class="text-muted small">My total requests</div><div id="buyer-total-request-count" class="h3 fw-bold mb-0">@Model.TotalInquiries</div></div></div></div>
@@ -32,6 +47,12 @@
                         <option value="">Any price</option><option value="under-20">Under 20 Lakh</option><option value="20-30">20–30 Lakh</option><option value="30-40">30–40 Lakh</option><option value="40-50">40–50 Lakh</option><option value="50-70">50–70 Lakh</option><option value="70-90">70–90 Lakh</option><option value="90-120">90–120 Lakh</option><option value="120-plus">Over 120 Lakh</option>
                     </select>
                 </div>
+                <div class="col-sm-6 col-lg-3"><label class="form-label" for="buyer-location">Location</label><input id="buyer-location" name="Location" class="form-control" placeholder="City or area" /></div>
+                <div class="col-sm-6 col-lg-3"><label class="form-label" for="buyer-years">Year range</label><div class="input-group"><input id="buyer-years" name="MinimumYear" class="form-control" type="number" placeholder="From" min="1980" max="2035" /><input name="MaximumYear" class="form-control" type="number" placeholder="To" min="1980" max="2035" /></div></div>
+                <div class="col-sm-6 col-lg-3"><label class="form-label" for="buyer-engine">Engine CC range</label><div class="input-group"><input id="buyer-engine" name="MinimumEngineCc" class="form-control" type="number" placeholder="From" min="1" max="10000" /><input name="MaximumEngineCc" class="form-control" type="number" placeholder="To" min="1" max="10000" /></div></div>
+                <div class="col-sm-6 col-lg-3"><label class="form-label" for="buyer-fuel">Powertrain</label><select id="buyer-fuel" name="FuelType" class="form-select"><option value="">Any</option><option>Petrol</option><option>Diesel</option><option>Hybrid</option><option value="EV">EV</option></select></div>
+                <div class="col-sm-6 col-lg-3"><label class="form-label" for="buyer-transmission">Transmission</label><select id="buyer-transmission" name="Transmission" class="form-select"><option value="">Any</option><option>Automatic</option><option>Manual</option></select></div>
+                <div class="col-sm-6 col-lg-3"><label class="form-label" for="buyer-import">Assembly status</label><select id="buyer-import" name="IsImported" class="form-select"><option value="">Any</option><option value="false">Local</option><option value="true">Imported</option></select></div>
                 <div class="col-lg-2 d-flex align-items-end">
                     <button class="btn btn-primary w-100" type="submit">Search</button>
                 </div>
@@ -50,6 +71,25 @@
         </div>
     </section>
 
+    <section id="buyer-favorites" class="card shadow-sm mb-5" aria-labelledby="favorites-heading">
+        <div class="card-body">
+            <h2 id="favorites-heading" class="h4">Saved vehicles</h2>
+            @if (Model.FavoriteCars.Count == 0)
+            {
+                <p class="text-muted mb-0">You have not saved any vehicles. Use “Save to favorites” on a listing to keep it here.</p>
+            }
+            else
+            {
+                <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-3">
+                @foreach (var car in Model.FavoriteCars)
+                {
+                    <div class="col" data-favorite-card="@car.Id"><article class="border rounded p-3 h-100"><h3 class="h6">@car.ModelYear @car.Make @car.Model @car.Trim</h3><p class="small text-muted">@car.Location · PKR @car.Price.ToString("N0")</p><a class="btn btn-sm btn-outline-primary" asp-controller="Home" asp-action="VehicleDetails" asp-route-id="@car.Id">Details</a><form asp-action="ToggleFavorite" method="post" class="js-favorite-form d-inline">@Html.AntiForgeryToken()<input type="hidden" name="listingId" value="@car.Id" /><button class="btn btn-sm btn-outline-warning" type="submit">Remove saved vehicle</button></form></article></div>
+                }
+                </div>
+            }
+        </div>
+    </section>
+
     <section class="card shadow-sm" aria-labelledby="inquiries-heading">
         <div class="card-body">
             <h2 id="inquiries-heading" class="h4 mb-3">My inspection requests</h2>
@@ -62,7 +102,7 @@
 
 @section Scripts {
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
-    <script>
+    <script nonce="@(Context.Items["CspNonce"])">
         (() => {
             const searchUrl = '@Url.Action("SearchCars", "Dashboard")';
             const requestUrl = '@Url.Action("RequestInspection", "Dashboard")';
@@ -93,6 +133,16 @@
                         const result = xhr.responseJSON;
                         feedback.addClass('text-danger').text(result?.message || 'Could not send the inspection request.');
                     });
+            });
+
+            $('#buyer-car-results, #buyer-favorites').on('submit', '.js-favorite-form', function (event) {
+                event.preventDefault();
+                const form = $(this), button = form.find('button');
+                $.post(form.attr('action'), form.serialize()).done(result => {
+                    button.text(result.isFavorite ? 'Saved to favorites' : 'Save to favorites')
+                        .toggleClass('btn-warning', result.isFavorite).toggleClass('btn-outline-warning', !result.isFavorite);
+                    if (!result.isFavorite) form.closest('[data-favorite-card]').remove();
+                }).fail(xhr => window.alert(xhr.responseJSON?.message || 'Could not update favorites.'));
             });
 
             const syncStatuses = () => $.get('@Url.Action("CarStatuses", "Home")').done(items => items.forEach(item => {

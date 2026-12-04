@@ -1,4 +1,5 @@
 @model IReadOnlyList<AutoVerifyMVC.Models.CarListingViewModel>
+@{ var favoriteIds = ViewData["FavoriteListingIds"] as IReadOnlySet<int> ?? new HashSet<int>(); }
 
 @if (Model.Count == 0)
 {
@@ -14,25 +15,52 @@ else
         var imageUrl = string.IsNullOrWhiteSpace(car.ImagePath) ? defaultImageUrl : car.ImagePath;
         <div class="col d-flex">
             <article class="card h-100 w-100 d-flex flex-column shadow-sm overflow-hidden">
-                <img class="w-100 flex-shrink-0" style="height:210px;object-fit:cover" src="@imageUrl" onerror="this.onerror=null;this.src='@defaultImageUrl';" alt="@car.ModelYear @car.Make @car.Model @car.Trim" />
+                <img class="w-100 flex-shrink-0" style="height:210px;object-fit:cover" src="@imageUrl" data-fallback-image="@defaultImageUrl" alt="@car.ModelYear @car.Make @car.Model @car.Trim" />
                 <div class="card-body d-flex flex-column">
                     <div class="d-flex justify-content-between gap-2 align-items-center mb-2">
                         <span class="badge text-bg-light border">@car.ModelYear</span>
+                        @if (car.IsPromotionActive)
+                        {
+                            <span class="badge text-bg-warning">Promoted</span>
+                        }
                         <span class="badge status-badge @(car.Status == "Sold" ? "text-bg-danger" : car.Status == "Unavailable" ? "text-bg-secondary" : car.Status == "Reserved" ? "text-bg-warning" : "text-bg-success")" data-car-status-id="@car.Id">@car.Status</span>
                     </div>
                     <h2 class="h5 card-title">@car.ModelYear @car.Make @car.Model @car.Trim</h2>
                     <p class="small text-muted mb-2">@car.Engine · @car.Transmission · @car.MileageKm.ToString("N0") km · @car.FuelType</p>
                     <p class="car-description-summary mb-2">@car.Description</p>
                     <details class="mb-2"><summary class="small text-primary">Full details</summary><p class="small mt-2">@car.Description</p></details>
+                    <a class="small text-primary mb-2" asp-controller="Home" asp-action="VehicleDetails" asp-route-id="@car.Id">Vehicle details and published reports</a>
+                    @{ var isFavorite = favoriteIds.Contains(car.Id); }
+                    <form asp-controller="Dashboard" asp-action="ToggleFavorite" method="post" class="js-favorite-form mb-2">@Html.AntiForgeryToken()<input type="hidden" name="listingId" value="@car.Id" /><button class="btn btn-sm align-self-start @(isFavorite ? "btn-warning" : "btn-outline-warning")" type="submit">@(isFavorite ? "Saved to favorites" : "Save to favorites")</button></form>
                     @if (car.Status == "Available" && car.SellerId != null)
                     {
                     <form class="js-inquiry-form mt-3" data-inquiry-form="@car.Id">
                         @Html.AntiForgeryToken()
                         <div class="inspection-request-ribbon mb-2">Request an inspection</div>
+                        <label class="form-label small" for="preferred1-@car.Id">Preferred date/time (Pakistan local time)</label>
+                        <input id="preferred1-@car.Id" class="form-control form-control-sm mb-2" type="datetime-local" name="PreferredDate1At" />
+                        <label class="form-label small" for="preferred2-@car.Id">Second preferred date/time (optional)</label>
+                        <input id="preferred2-@car.Id" class="form-control form-control-sm mb-2" type="datetime-local" name="PreferredDate2At" />
+                        @if (car.EngineCapacityCc is int cc)
+                        {
+                            var quote = AutoVerifyMVC.Services.InspectionFeeCalculator.Calculate(cc, car.Make, car.IsImported, car.IsFourWheelDrive, car.IsHighEndCategory, car.IsElectricVehicle);
+                            <p class="small mb-2">Inspection fee: <strong>PKR @quote.Fee.ToString("N0")</strong> (@quote.Category). Payment is requested after seller approval and inspector assignment.</p>
+                        }
+                        else
+                        {
+                            <p class="small text-muted mb-2">Inspection fee is unavailable until engine CC is entered.</p>
+                        }
                         <input type="hidden" name="CarListingId" value="@car.Id" />
                         <label class="form-label small" for="message-@car.Id">Inspection request note (optional)</label>
                         <textarea id="message-@car.Id" name="Message" class="form-control form-control-sm mb-2" maxlength="1000" rows="2" placeholder="Add a note for the seller"></textarea>
-                        <button type="submit" class="btn btn-primary btn-sm w-100 text-white">Request inspection</button>
+                        @if (car.EngineCapacityCc is not null)
+                        {
+                            <button type="submit" class="btn btn-primary btn-sm w-100 text-white">Request inspection</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="btn btn-primary btn-sm w-100 text-white" disabled>Engine CC needed before requesting</button>
+                        }
                         <div class="js-inquiry-feedback small mt-2" role="status"></div>
                     </form>
                     }

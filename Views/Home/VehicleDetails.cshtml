@@ -1,0 +1,92 @@
+@model AutoVerifyMVC.Models.VehicleDetailsViewModel
+@{
+    ViewData["Title"] = $"{Model.Vehicle.ModelYear} {Model.Vehicle.Make} {Model.Vehicle.Model}";
+    var image = string.IsNullOrWhiteSpace(Model.Vehicle.ImagePath) ? Url.Content("~/assets/images/Default.png") : Model.Vehicle.ImagePath;
+}
+
+<main class="container py-5">
+    <a asp-controller="Home" asp-action="Index" class="small text-decoration-none">← Back to marketplace</a>
+    <article class="card shadow-sm mt-3 mb-5 overflow-hidden">
+        <div class="row g-0">
+            <div class="col-lg-6">
+                <img src="@image" data-fallback-image="@Url.Content("~/assets/images/Default.png")" alt="@Model.Vehicle.ModelYear @Model.Vehicle.Make @Model.Vehicle.Model" class="w-100" style="height:360px;object-fit:cover" />
+                @if (Model.ListingImages.Count > 0)
+                {
+                    <div class="d-flex flex-wrap gap-2 p-2" aria-label="Vehicle photos">
+                        @foreach (var photo in Model.ListingImages)
+                        {
+                            <img src="@photo.Path" alt="Additional photo of @Model.Vehicle.Make @Model.Vehicle.Model" width="110" height="78" class="rounded" style="object-fit:cover" />
+                        }
+                    </div>
+                }
+            </div>
+            <div class="col-lg-6"><div class="card-body p-4">
+                <p class="small text-uppercase fw-bold text-primary mb-1">Available vehicle</p>
+                <h1 class="h2">@Model.Vehicle.ModelYear @Model.Vehicle.Make @Model.Vehicle.Model @Model.Vehicle.Trim</h1>
+                <p class="h4 text-primary">PKR @Model.Vehicle.Price.ToString("N0")</p>
+                <p>@Model.Vehicle.Description</p>
+                <dl class="row small">
+                    <dt class="col-5">Engine / capacity</dt><dd class="col-7">@Model.Vehicle.Engine · @(Model.Vehicle.EngineCapacityCc?.ToString("N0") ?? "Not provided") CC</dd>
+                    <dt class="col-5">Powertrain</dt><dd class="col-7">@Model.Vehicle.FuelType@(Model.Vehicle.IsElectricVehicle ? " (EV)" : "")</dd>
+                    <dt class="col-5">Transmission</dt><dd class="col-7">@Model.Vehicle.Transmission</dd>
+                    <dt class="col-5">Mileage</dt><dd class="col-7">@Model.Vehicle.MileageKm.ToString("N0") km</dd>
+                    <dt class="col-5">Body type</dt><dd class="col-7">@Model.Vehicle.BodyType</dd>
+                    <dt class="col-5">Location</dt><dd class="col-7">@Model.Vehicle.Location</dd>
+                    <dt class="col-5">Import status</dt><dd class="col-7">@(Model.Vehicle.IsImported ? "Seller-declared imported" : "Seller-declared local")</dd>
+                </dl>
+                @if (User.Identity?.IsAuthenticated != true)
+                {
+                    <a class="btn btn-outline-primary" asp-controller="Account" asp-action="Login">Sign in to request an inspection and view reports</a>
+                }
+                else if (User.IsInRole("Buyer"))
+                {
+                    <a class="btn btn-primary" asp-controller="Dashboard" asp-action="Buyer">Open buyer workspace to request an inspection</a>
+                    @if (Model.Vehicle.SellerId != User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value)
+                    {
+                        <form asp-controller="Dashboard" asp-action="MessageSeller" method="post" class="border rounded p-3 mt-3">
+                            @Html.AntiForgeryToken()<input type="hidden" name="ListingId" value="@Model.Vehicle.Id" />
+                            <label class="form-label" for="seller-message">Message the seller privately</label>
+                            <textarea class="form-control mb-2" id="seller-message" name="Body" maxlength="2000" rows="3" required></textarea>
+                            <button class="btn btn-outline-primary" type="submit">Send message</button>
+                        </form>
+                    }
+                }
+                @if (TempData["MessageSuccess"] is string messageSuccess) { <div class="alert alert-success mt-3">@messageSuccess</div> }
+                @if (TempData["MessageError"] is string messageError) { <div class="alert alert-danger mt-3">@messageError</div> }
+            </div></div>
+        </div>
+    </article>
+
+    <section aria-labelledby="report-history-heading">
+        <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3"><div><p class="small text-uppercase fw-bold text-primary mb-1">Vehicle history</p><h2 id="report-history-heading" class="h3 mb-0">Published inspection reports</h2></div><span class="small text-muted">Reports reflect observed condition on their inspection dates.</span></div>
+        @if (!Model.CanViewReports)
+        {
+            <div class="alert alert-light border">Sign in to view published reports. Private contact information and internal Admin notes are not included.</div>
+        }
+        else if (Model.PublishedReports.Count == 0 && Model.LegacyPublishedReports.Count == 0)
+        {
+            <div class="alert alert-light border">There are no published inspection reports for this vehicle.</div>
+        }
+        else
+        {
+            @foreach (var report in Model.LegacyPublishedReports)
+            {
+                <article class="card shadow-sm mb-3"><div class="card-body"><div class="d-flex flex-wrap justify-content-between gap-2"><h3 class="h5">Inspection · @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(report.CompletedAtUtc ?? report.CreatedAtUtc).ToString("MMM d, yyyy")</h3><span class="badge text-bg-secondary">Previously published report</span></div><p class="small text-muted">Inspector: @(report.Inspector?.FullName ?? "Inspector") · Legacy report fields retained from the existing project</p><div class="small">Engine: @report.EngineCondition · Transmission: @report.TransmissionCondition · Body: @report.BodyCondition · Brakes: @report.BrakesCondition</div>@if (!string.IsNullOrWhiteSpace(report.InspectionNotes)) { <p class="mt-2">@report.InspectionNotes</p> }<p class="small text-muted mb-0">This report records observed vehicle condition on its inspection date. It is not proof of accident-free history, genuine mileage, ownership, or registration authenticity.</p></div></article>
+            }
+            @foreach (var report in Model.PublishedReports)
+            {
+                <article class="card shadow-sm mb-3"><div class="card-body">
+                    <div class="d-flex flex-wrap justify-content-between gap-2"><h3 class="h5">Inspection · @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(report.InspectionDateUtc).ToString("MMM d, yyyy")</h3><span class="badge text-bg-success">Published · version @report.Version</span></div>
+                    <p class="small text-muted">Inspector: @report.Inspector.FullName · Overall: @report.OverallRating</p>
+                    <div class="row row-cols-2 row-cols-md-5 g-2 small">
+                        <div>Engine: @report.EngineCondition</div><div>Transmission: @report.TransmissionCondition</div><div>Brakes: @report.BrakesCondition</div><div>Suspension: @report.SuspensionCondition</div><div>Tyres: @report.TyresCondition</div><div>Exterior/body: @report.ExteriorCondition</div><div>Interior: @report.InteriorCondition</div><div>Electrical: @report.ElectricalCondition</div><div>Lights: @report.LightsCondition</div>
+                        @if (Model.Vehicle.IsElectricVehicle) { <div>Battery health: @report.EvBatteryHealth</div><div>Charging system: @report.EvChargingSystem</div><div>Motor/drivetrain: @report.EvMotorDrivetrain</div> }
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(report.Observations)) { <p class="mt-3 mb-0">@report.Observations</p> }
+                    <div class="d-flex flex-wrap gap-3 mt-3">@foreach (var photo in report.Images) { <figure><img src="@Url.Action("Image", "InspectionReports", new { id = photo.Id })" alt="@photo.Component inspection photo" width="180" height="130" style="object-fit:cover" /><figcaption class="small">@photo.Component</figcaption></figure> }</div>
+                    <p class="small text-muted mt-3 mb-0">This report records observed vehicle condition on the inspection date. It is not proof of accident-free history, genuine mileage, ownership, or registration authenticity.</p>
+                </div></article>
+            }
+        }
+    </section>
+</main>

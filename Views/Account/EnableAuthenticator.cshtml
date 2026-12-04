@@ -1,0 +1,23 @@
+@model AutoVerifyMVC.Models.AuthenticatorSetupViewModel
+@{ ViewData["Title"] = "Secure administrator account"; }
+<main class="container py-5"><div class="auth-card p-4 p-md-5 mx-auto" style="max-width:720px">
+    @if (Model.RecoveryCodes.Count > 0)
+    {
+        <h1 class="h3">Save your recovery codes</h1>
+        <p>These codes are shown once. Store them securely and use one if you lose access to your authenticator.</p>
+        <ul class="list-group mb-3">@foreach (var code in Model.RecoveryCodes) { <li class="list-group-item"><code>@code</code></li> }</ul>
+        <a asp-controller="Dashboard" asp-action="Admin" class="btn btn-primary">Continue to Admin</a>
+    }
+    else
+    {
+        <h1 class="h3">Secure your administrator account</h1>
+        <p>Administrator access requires an authenticator app. Add this account using the URI or enter the secret manually.</p>
+        <p><strong>Manual secret</strong></p><code class="user-select-all">@Model.SharedKey</code>
+        <details class="mt-3"><summary>Authenticator setup URI</summary><code class="d-block text-break user-select-all mt-2">@Model.AuthenticatorUri</code></details>
+        <form asp-action="EnableAuthenticator" method="post" class="mt-4">
+            <div asp-validation-summary="All" class="text-danger"></div>
+            <label asp-for="Code" class="form-label">Six-digit verification code</label><input asp-for="Code" class="form-control mb-3" inputmode="numeric" autocomplete="one-time-code" />
+            <button type="submit" class="btn btn-primary">Enable two-factor authentication</button>
+        </form>
+    }
+</div></main>

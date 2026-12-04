@@ -1,0 +1,10 @@
+@model AutoVerifyMVC.Models.ConfirmEmailInputModel
+@{ ViewData["Title"] = "Confirm email"; }
+<main class="container py-5"><div class="auth-card p-4 p-md-5 mx-auto" style="max-width:640px">
+    <h1 class="h3">Confirm your email</h1><p>Submit to activate your AutoVerify account. Confirmation is completed only after this POST.</p>
+    <form asp-action="ConfirmEmail" method="post">
+        <input asp-for="UserId" type="hidden" /><input asp-for="Token" type="hidden" />
+        <div asp-validation-summary="All" class="text-danger"></div>
+        <button class="btn btn-primary" type="submit">Confirm email address</button>
+    </form>
+</div></main>

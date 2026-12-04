@@ -1,3 +1,4 @@
+@model AutoVerifyMVC.Models.RegisterViewModel
 @{
     ViewData["Title"] = "Create Account";
     Layout = "_Layout";
@@ -21,6 +22,7 @@
             </div>
 
             <form method="post" asp-controller="Account" asp-action="Signup">
+                <div class="visually-hidden" aria-hidden="true"><label asp-for="Website"></label><input asp-for="Website" tabindex="-1" autocomplete="off" /></div>
                 <div asp-validation-summary="All" class="text-danger mb-3" role="alert"></div>
 
                 <div class="mb-3">
@@ -41,7 +43,7 @@
                     <label class="form-label" for="password">Password</label>
 
                     <input type="password" class="form-control" id="password" name="Password"
-                           placeholder="Create a password" autocomplete="new-password" required />
+                           placeholder="At least 12 characters with upper, lower, number and symbol" autocomplete="new-password" minlength="12" required />
                 </div>
 
                 <div class="mb-4">
@@ -54,6 +56,13 @@
                         <option value="Seller">Seller</option>
                         
                     </select>
+                </div>
+
+                <div id="seller-phone-profile" class="mb-4" hidden>
+                    <label class="form-label" for="phoneNumber">Seller profile phone number</label>
+                    <input asp-for="PhoneNumber" class="form-control" id="phoneNumber" placeholder="Phone number" autocomplete="tel" />
+                    <span asp-validation-for="PhoneNumber" class="text-danger small"></span>
+                    <div class="form-text">Required when activating Seller capability. This account will also include Buyer capability.</div>
                 </div>
 
                 <button type="submit" class="btn btn-primary w-100 py-2 mb-3">
@@ -74,3 +83,16 @@
     </div>
 
 </main>
+
+@section Scripts {
+    <script nonce="@(Context.Items["CspNonce"])">
+        (() => {
+            const role = document.getElementById('role');
+            const sellerProfile = document.getElementById('seller-phone-profile');
+            const phone = document.getElementById('phoneNumber');
+            const update = () => { const enabled = role.value === 'Seller'; sellerProfile.hidden = !enabled; phone.required = enabled; };
+            role.addEventListener('change', update);
+            update();
+        })();
+    </script>
+}

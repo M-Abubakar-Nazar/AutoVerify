@@ -6,6 +6,9 @@ public class CarInquiry
 {
     public int Id { get; set; }
 
+    [Timestamp]
+    public byte[] RowVersion { get; set; } = [];
+
     public int CarListingId { get; set; }
     public CarListing CarListing { get; set; } = null!;
 
@@ -40,4 +43,46 @@ public class CarInquiry
     public string? InspectionNotes { get; set; }
 
     public DateTime? CompletedAtUtc { get; set; }
+
+    [Required, MaxLength(20)]
+    public string RequestType { get; set; } = "Buyer";
+
+    public decimal InspectionFee { get; set; }
+
+    public decimal CompanyConcession { get; set; }
+
+    [MaxLength(100)]
+    public string? FeeCategory { get; set; }
+
+    public DateTime? SellerDecisionDueAtUtc { get; set; }
+
+    public DateTime? SellerDecisionAtUtc { get; set; }
+
+    public DateTime? PreferredDate1AtUtc { get; set; }
+
+    public DateTime? PreferredDate2AtUtc { get; set; }
+
+    [MaxLength(30)]
+    public string? SellerDecision { get; set; }
+
+    public DateTime? AppointmentAtUtc { get; set; }
+
+    public DateTime? PaidAtUtc { get; set; }
+
+    public string? CancellationActorId { get; set; }
+
+    [MaxLength(500)]
+    public string? CancellationReason { get; set; }
+
+    public decimal RefundAmount { get; set; }
+
+    [MaxLength(30)]
+    public string? RefundStatus { get; set; }
+
+    [MaxLength(500)]
+    public string? RefundReason { get; set; }
+
+    public DateTime? RefundedAtUtc { get; set; }
+
+    public ICollection<InspectionReport> Reports { get; set; } = new List<InspectionReport>();
 }

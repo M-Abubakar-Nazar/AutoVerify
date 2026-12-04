@@ -22,6 +22,48 @@ namespace AutoVerifyMVC.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("AutoVerifyMVC.Models.AppNotification", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("ReadAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("RecipientId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("RelatedEntity")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<int?>("RelatedEntityId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecipientId", "ReadAtUtc", "CreatedAtUtc");
+
+                    b.ToTable("Notifications");
+                });
+
             modelBuilder.Entity("AutoVerifyMVC.Models.ApplicationUser", b =>
                 {
                     b.Property<string>("Id")
@@ -82,7 +124,9 @@ namespace AutoVerifyMVC.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("NormalizedEmail")
-                        .HasDatabaseName("EmailIndex");
+                        .IsUnique()
+                        .HasDatabaseName("EmailIndex")
+                        .HasFilter("[NormalizedEmail] IS NOT NULL");
 
                     b.HasIndex("NormalizedUserName")
                         .IsUnique()
@@ -100,6 +144,9 @@ namespace AutoVerifyMVC.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTime?>("AppointmentAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("BodyCondition")
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
@@ -112,8 +159,19 @@ namespace AutoVerifyMVC.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
 
+                    b.Property<string>("CancellationActorId")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("CancellationReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<int>("CarListingId")
                         .HasColumnType("int");
+
+                    b.Property<decimal>("CompanyConcession")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<DateTime?>("CompletedAtUtc")
                         .HasColumnType("datetime2");
@@ -124,6 +182,14 @@ namespace AutoVerifyMVC.Migrations
                     b.Property<string>("EngineCondition")
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("FeeCategory")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<decimal>("InspectionFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<string>("InspectionNotes")
                         .HasMaxLength(2000)
@@ -136,6 +202,51 @@ namespace AutoVerifyMVC.Migrations
                         .IsRequired()
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime?>("PaidAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("PreferredDate1AtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("PreferredDate2AtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("RefundAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("RefundReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("RefundStatus")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime?>("RefundedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("RequestType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("SellerDecision")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime?>("SellerDecisionAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("SellerDecisionDueAtUtc")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -165,6 +276,11 @@ namespace AutoVerifyMVC.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("BodyType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -178,6 +294,9 @@ namespace AutoVerifyMVC.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<int?>("EngineCapacityCc")
+                        .HasColumnType("int");
+
                     b.Property<string>("FuelType")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -188,8 +307,25 @@ namespace AutoVerifyMVC.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
+                    b.Property<bool>("IsElectricVehicle")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsFourWheelDrive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsHighEndCategory")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsImported")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("IsSeedData")
                         .HasColumnType("bit");
+
+                    b.Property<string>("Location")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<string>("Make")
                         .IsRequired()
@@ -244,6 +380,791 @@ namespace AutoVerifyMVC.Migrations
                     b.HasIndex("Status", "ModelYear");
 
                     b.ToTable("CarListings");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.CarListingImage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CarListingId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CarListingId", "CreatedAtUtc");
+
+                    b.ToTable("CarListingImages");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.FavoriteListing", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("BuyerId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("CarListingId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CarListingId");
+
+                    b.HasIndex("BuyerId", "CarListingId")
+                        .IsUnique();
+
+                    b.HasIndex("BuyerId", "CreatedAtUtc");
+
+                    b.ToTable("FavoriteListings");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.InspectionPayment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("CarInquiryId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateTime?>("SettledAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CarInquiryId")
+                        .IsUnique();
+
+                    b.ToTable("InspectionPayments");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.InspectionRefund", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("CarInquiryId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ProcessedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ProcessedById")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("RequestedById")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CarInquiryId")
+                        .IsUnique();
+
+                    b.HasIndex("ProcessedById");
+
+                    b.HasIndex("RequestedById");
+
+                    b.ToTable("InspectionRefunds");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.InspectionReport", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("BrakesCondition")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("CarInquiryId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ElectricalCondition")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("EngineCondition")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("EvBatteryHealth")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("EvChargingSystem")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("EvMotorDrivetrain")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("ExteriorCondition")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime>("InspectionDateUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("InspectorId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("InteriorCondition")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("LightsCondition")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("Observations")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("OverallRating")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("ReviewNotes")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("ReviewedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ReviewedById")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime>("SubmittedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("SupersedesReportId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SuspensionCondition")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("TransmissionCondition")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("TyresCondition")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InspectorId");
+
+                    b.HasIndex("ReviewedById");
+
+                    b.HasIndex("CarInquiryId", "Version")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "SubmittedAtUtc");
+
+                    b.ToTable("InspectionReports");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.InspectionReportImage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Component")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("InspectionReportId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InspectionReportId");
+
+                    b.ToTable("InspectionReportImages");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.InspectionReschedule", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("AdminConfirmedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("AdminConfirmedById")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("BuyerReason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("CarInquiryId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ConfirmedInspectorId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("FinalAppointmentAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("PreviousAppointmentAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("ProposedAppointmentAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("SellerRespondedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("SellerRespondedById")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("SellerResponseNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AdminConfirmedById");
+
+                    b.HasIndex("ConfirmedInspectorId");
+
+                    b.HasIndex("SellerRespondedById");
+
+                    b.HasIndex("CarInquiryId", "Status");
+
+                    b.ToTable("InspectionReschedules");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.ListingPromotion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CarListingId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("EndsAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("Fee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("ReminderSentAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("SellerId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("StartsAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SellerId");
+
+                    b.HasIndex("CarListingId", "Status", "EndsAtUtc");
+
+                    b.HasIndex("Status", "EndsAtUtc", "ReminderSentAtUtc");
+
+                    b.ToTable("ListingPromotions");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.ManagedSaleActivity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ActorId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("ManagedSaleCaseId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("NewStatus")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("PreviousStatus")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorId");
+
+                    b.HasIndex("ManagedSaleCaseId", "CreatedAtUtc");
+
+                    b.ToTable("ManagedSaleActivities");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.ManagedSaleCase", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal?>("AcceptedAskingPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("AdminDecisionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("AgreementAcceptedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("AgreementLanguageVersion")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("AgreementVersion")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime?>("BuyerPaymentClearedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CancellationRequestReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("CancellationRequestedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("CarListingId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ClosureEvent")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<decimal>("CommissionRate")
+                        .HasPrecision(6, 5)
+                        .HasColumnType("decimal(6,5)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal?>("EstimatedMarketValue")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("EvaluationAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("FreeExtensionStartedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("GrossCompanyDeduction")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("IndependentSaleReportReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("IndependentSaleReportedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("InspectionExpense")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("LastChangedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("LastChangedById")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime?>("MandateEndsAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("MarketingStartedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("PaidOutAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("PayoutDueAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("PenaltyAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("PercentageCommission")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<decimal?>("SalePrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<bool?>("SellerAcceptedEstimate")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("SellerAcceptedEstimateAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("SellerId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<decimal>("SellerNetPayout")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("SettlementStatus")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<decimal?>("SuggestedAskMaximum")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("SuggestedAskMinimum")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CarListingId");
+
+                    b.HasIndex("LastChangedById");
+
+                    b.HasIndex("SellerId", "CreatedAtUtc");
+
+                    b.HasIndex("Status", "MandateEndsAtUtc");
+
+                    b.ToTable("ManagedSaleCases");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.PromotionPayment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("ListingPromotionId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ListingPromotionId");
+
+                    b.ToTable("PromotionPayments");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.SecurityAuditEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("ActorId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("ClientAddressHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Details")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("RelatedId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("RelatedType")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorId", "CreatedAtUtc");
+
+                    b.HasIndex("CreatedAtUtc", "EventType");
+
+                    b.ToTable("SecurityAuditEvents");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.VehicleConversation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("BuyerId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("CarListingId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BuyerId", "UpdatedAtUtc");
+
+                    b.HasIndex("CarListingId", "BuyerId")
+                        .IsUnique();
+
+                    b.ToTable("VehicleConversations");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.VehicleMessage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ReadAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("SenderId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("VehicleConversationId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SenderId", "ReadAtUtc");
+
+                    b.HasIndex("VehicleConversationId", "CreatedAtUtc");
+
+                    b.ToTable("VehicleMessages");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
@@ -379,6 +1300,15 @@ namespace AutoVerifyMVC.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("AutoVerifyMVC.Models.AppNotification", b =>
+                {
+                    b.HasOne("AutoVerifyMVC.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("AutoVerifyMVC.Models.CarInquiry", b =>
                 {
                     b.HasOne("AutoVerifyMVC.Models.ApplicationUser", "Buyer")
@@ -413,6 +1343,232 @@ namespace AutoVerifyMVC.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Seller");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.CarListingImage", b =>
+                {
+                    b.HasOne("AutoVerifyMVC.Models.CarListing", "CarListing")
+                        .WithMany("Images")
+                        .HasForeignKey("CarListingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CarListing");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.FavoriteListing", b =>
+                {
+                    b.HasOne("AutoVerifyMVC.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("BuyerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("AutoVerifyMVC.Models.CarListing", "CarListing")
+                        .WithMany()
+                        .HasForeignKey("CarListingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CarListing");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.InspectionPayment", b =>
+                {
+                    b.HasOne("AutoVerifyMVC.Models.CarInquiry", "CarInquiry")
+                        .WithMany()
+                        .HasForeignKey("CarInquiryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CarInquiry");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.InspectionRefund", b =>
+                {
+                    b.HasOne("AutoVerifyMVC.Models.CarInquiry", "CarInquiry")
+                        .WithMany()
+                        .HasForeignKey("CarInquiryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("AutoVerifyMVC.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ProcessedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AutoVerifyMVC.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("RequestedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CarInquiry");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.InspectionReport", b =>
+                {
+                    b.HasOne("AutoVerifyMVC.Models.CarInquiry", "CarInquiry")
+                        .WithMany("Reports")
+                        .HasForeignKey("CarInquiryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AutoVerifyMVC.Models.ApplicationUser", "Inspector")
+                        .WithMany()
+                        .HasForeignKey("InspectorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AutoVerifyMVC.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CarInquiry");
+
+                    b.Navigation("Inspector");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.InspectionReportImage", b =>
+                {
+                    b.HasOne("AutoVerifyMVC.Models.InspectionReport", "InspectionReport")
+                        .WithMany("Images")
+                        .HasForeignKey("InspectionReportId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("InspectionReport");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.InspectionReschedule", b =>
+                {
+                    b.HasOne("AutoVerifyMVC.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("AdminConfirmedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AutoVerifyMVC.Models.CarInquiry", "CarInquiry")
+                        .WithMany()
+                        .HasForeignKey("CarInquiryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AutoVerifyMVC.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ConfirmedInspectorId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AutoVerifyMVC.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("SellerRespondedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CarInquiry");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.ListingPromotion", b =>
+                {
+                    b.HasOne("AutoVerifyMVC.Models.CarListing", "CarListing")
+                        .WithMany()
+                        .HasForeignKey("CarListingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AutoVerifyMVC.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("SellerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CarListing");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.ManagedSaleActivity", b =>
+                {
+                    b.HasOne("AutoVerifyMVC.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AutoVerifyMVC.Models.ManagedSaleCase", "ManagedSaleCase")
+                        .WithMany("Activities")
+                        .HasForeignKey("ManagedSaleCaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ManagedSaleCase");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.ManagedSaleCase", b =>
+                {
+                    b.HasOne("AutoVerifyMVC.Models.CarListing", "CarListing")
+                        .WithMany()
+                        .HasForeignKey("CarListingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AutoVerifyMVC.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("LastChangedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AutoVerifyMVC.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("SellerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CarListing");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.PromotionPayment", b =>
+                {
+                    b.HasOne("AutoVerifyMVC.Models.ListingPromotion", "ListingPromotion")
+                        .WithMany()
+                        .HasForeignKey("ListingPromotionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ListingPromotion");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.VehicleConversation", b =>
+                {
+                    b.HasOne("AutoVerifyMVC.Models.ApplicationUser", "Buyer")
+                        .WithMany()
+                        .HasForeignKey("BuyerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AutoVerifyMVC.Models.CarListing", "CarListing")
+                        .WithMany()
+                        .HasForeignKey("CarListingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Buyer");
+
+                    b.Navigation("CarListing");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.VehicleMessage", b =>
+                {
+                    b.HasOne("AutoVerifyMVC.Models.ApplicationUser", "Sender")
+                        .WithMany()
+                        .HasForeignKey("SenderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AutoVerifyMVC.Models.VehicleConversation", "VehicleConversation")
+                        .WithMany("Messages")
+                        .HasForeignKey("VehicleConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Sender");
+
+                    b.Navigation("VehicleConversation");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
@@ -464,6 +1620,31 @@ namespace AutoVerifyMVC.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.CarInquiry", b =>
+                {
+                    b.Navigation("Reports");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.CarListing", b =>
+                {
+                    b.Navigation("Images");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.InspectionReport", b =>
+                {
+                    b.Navigation("Images");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.ManagedSaleCase", b =>
+                {
+                    b.Navigation("Activities");
+                });
+
+            modelBuilder.Entity("AutoVerifyMVC.Models.VehicleConversation", b =>
+                {
+                    b.Navigation("Messages");
                 });
 #pragma warning restore 612, 618
         }

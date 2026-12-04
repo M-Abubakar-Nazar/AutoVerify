@@ -29,6 +29,16 @@
                             <select id="home-price-range" name="priceRange" class="form-select">
                                 <option value="">Any price</option><option value="under-20">Under 20 Lakh</option><option value="20-30">20–30 Lakh</option><option value="30-40">30–40 Lakh</option><option value="40-50">40–50 Lakh</option><option value="50-70">50–70 Lakh</option><option value="70-90">70–90 Lakh</option><option value="90-120">90–120 Lakh</option><option value="120-plus">Over 120 Lakh</option>
                             </select>
+                            <div class="row g-2 mt-2">
+                                <div class="col-6"><label class="form-label small" for="home-year-min">Year from</label><input id="home-year-min" class="form-control" name="MinimumYear" type="number" min="1980" max="2035" /></div>
+                                <div class="col-6"><label class="form-label small" for="home-year-max">Year to</label><input id="home-year-max" class="form-control" name="MaximumYear" type="number" min="1980" max="2035" /></div>
+                                <div class="col-6"><label class="form-label small" for="home-location">Location</label><input id="home-location" class="form-control" name="Location" placeholder="City or area" /></div>
+                                <div class="col-6"><label class="form-label small" for="home-powertrain">Powertrain</label><select id="home-powertrain" class="form-select" name="FuelType"><option value="">Any</option><option>Petrol</option><option>Diesel</option><option>Hybrid</option><option value="EV">EV</option></select></div>
+                                <div class="col-6"><label class="form-label small" for="home-transmission">Transmission</label><select id="home-transmission" class="form-select" name="Transmission"><option value="">Any</option><option>Automatic</option><option>Manual</option></select></div>
+                                <div class="col-6"><label class="form-label small" for="home-import">Assembly</label><select id="home-import" class="form-select" name="IsImported"><option value="">Any</option><option value="false">Local</option><option value="true">Imported</option></select></div>
+                                <div class="col-6"><label class="form-label small" for="home-cc-min">Engine CC from</label><input id="home-cc-min" class="form-control" name="MinimumEngineCc" type="number" min="1" max="10000" /></div>
+                                <div class="col-6"><label class="form-label small" for="home-cc-max">Engine CC to</label><input id="home-cc-max" class="form-control" name="MaximumEngineCc" type="number" min="1" max="10000" /></div>
+                            </div>
                             <button class="btn btn-primary w-100 mt-3" type="submit">Search vehicles</button>
                             <div id="home-search-feedback" class="small text-danger mt-2" role="status"></div>
                         </div>
@@ -72,7 +82,7 @@
 
 @section Scripts {
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
-    <script>
+    <script nonce="@(Context.Items["CspNonce"])">
         (() => {
             const searchUrl = '@Url.Action("SearchCars", "Home")', loadUrl = '@Url.Action("LoadMoreCars", "Home")', statusUrl = '@Url.Action("CarStatuses", "Home")';
             const results = $('#home-car-results'), button = $('#load-more-cars'); let skip = @Model.Cars.Count;
@@ -82,6 +92,14 @@
                 event.preventDefault(); $('#home-search-feedback').text(''); button.prop('disabled', true);
                 $.get(searchUrl, filter()).done(html => { results.html(html); skip = results.find('.home-car-card').length; $('#home-result-count').text(`Showing ${skip} vehicles`); refreshButton(); })
                     .fail(() => $('#home-search-feedback').text('Could not load vehicles.')).always(() => button.prop('disabled', false));
+            });
+            $('#home-car-results').on('submit', '.js-favorite-form', function (event) {
+                event.preventDefault();
+                const form = $(this), button = form.find('button');
+                $.post(form.attr('action'), form.serialize()).done(result => {
+                    button.text(result.isFavorite ? 'Saved to favorites' : 'Save to favorites')
+                        .toggleClass('btn-warning', result.isFavorite).toggleClass('btn-outline-warning', !result.isFavorite);
+                }).fail(xhr => window.alert(xhr.responseJSON?.message || 'Could not update favorites.'));
             });
             button.on('click', () => {
                 button.prop('disabled', true).text('Loading…');

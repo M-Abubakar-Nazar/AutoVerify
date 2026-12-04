@@ -1,0 +1,20 @@
+@model AutoVerifyMVC.Models.SellerProfileInputModel
+@{
+    ViewData["Title"] = "Complete seller profile";
+}
+<main class="container py-5">
+    <div class="row justify-content-center"><div class="col-md-8 col-lg-6">
+        <section class="card shadow-sm"><div class="card-body p-4">
+            <p class="small text-uppercase fw-bold text-primary mb-1">Seller capability</p>
+            <h1 class="h3">Complete your seller profile</h1>
+            <p class="text-muted">This adds Seller capability to your current account; your Buyer capability and saved vehicles stay with the same login.</p>
+            <form asp-action="ActivateSeller" method="post" class="row g-3">
+                @Html.AntiForgeryToken()
+                <div asp-validation-summary="All" class="text-danger"></div>
+                <div class="col-12"><label asp-for="FullName" class="form-label"></label><input asp-for="FullName" class="form-control" autocomplete="name" /><span asp-validation-for="FullName" class="text-danger small"></span></div>
+                <div class="col-12"><label asp-for="PhoneNumber" class="form-label"></label><input asp-for="PhoneNumber" class="form-control" autocomplete="tel" /><span asp-validation-for="PhoneNumber" class="text-danger small"></span></div>
+                <div class="col-12"><button class="btn btn-primary" type="submit">Save profile and activate Seller</button> <a asp-controller="Dashboard" asp-action="Buyer" class="btn btn-outline-secondary">Cancel</a></div>
+            </form>
+        </div></section>
+    </div></div>
+</main>

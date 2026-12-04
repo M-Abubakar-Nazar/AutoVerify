@@ -1,10 +1,16 @@
 using AutoVerifyMVC.Models;
 using Microsoft.EntityFrameworkCore;
+using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace AutoVerifyMVC.Data;
 
 public static class CarDataSeeder
 {
+    private static readonly Regex ExplicitEngineCapacity = new(
+        @"^\s*(?<value>\d+(?:\.\d+)?)\s*(?<unit>cc|l)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
     private static readonly CarListing[] DemoCars =
     [
         new()
@@ -85,6 +91,18 @@ public static class CarDataSeeder
 
         await dbContext.SaveChangesAsync();
 
+        var listingsMissingCapacity = await dbContext.CarListings
+            .Where(car => car.EngineCapacityCc == null)
+            .ToListAsync();
+        foreach (var listing in listingsMissingCapacity)
+        {
+            var capacity = ParseExplicitEngineCapacity(listing.Engine);
+            if (capacity is not null)
+                listing.EngineCapacityCc = capacity;
+        }
+        if (listingsMissingCapacity.Any(car => car.EngineCapacityCc is not null))
+            await dbContext.SaveChangesAsync();
+
         var sellerIds = await (
             from userRole in dbContext.UserRoles
             join role in dbContext.Roles on userRole.RoleId equals role.Id
@@ -107,4 +125,20 @@ public static class CarDataSeeder
         dbContext.CarListings
             .Where(car => car.IsSeedData && car.SellerId == null)
             .ExecuteUpdateAsync(setters => setters.SetProperty(car => car.SellerId, sellerId));
+
+    public static int? ParseExplicitEngineCapacity(string? engine)
+    {
+        if (string.IsNullOrWhiteSpace(engine)) return null;
+        var match = ExplicitEngineCapacity.Match(engine);
+        if (!match.Success || !decimal.TryParse(match.Groups["value"].Value,
+                NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount))
+            return null;
+
+        var capacity = match.Groups["unit"].Value.Equals("l", StringComparison.OrdinalIgnoreCase)
+            ? amount * 1000m
+            : amount;
+        if (capacity < 1 || capacity > 10000 || capacity != decimal.Truncate(capacity))
+            return null;
+        return decimal.ToInt32(capacity);
+    }
 }

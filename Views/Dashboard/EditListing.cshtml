@@ -1,0 +1,38 @@
+@model AutoVerifyMVC.Models.EditCarListingViewModel
+@{
+    ViewData["Title"] = "Edit vehicle listing";
+}
+<main class="container py-5">
+    <a asp-action="Seller" class="small">← Back to seller workspace</a>
+    <h1 class="h2 mt-3">Edit vehicle listing</h1>
+    <p class="text-muted">Upload up to 8 JPEG, PNG, or WebP photos total (5 MB maximum each).</p>
+    @if (TempData["SellerError"] is string error) { <div class="alert alert-danger">@error</div> }
+    <form asp-action="EditListing" method="post" enctype="multipart/form-data" class="row g-3">
+        @Html.AntiForgeryToken()
+        <input asp-for="ListingId" type="hidden" />
+        <div asp-validation-summary="All" class="text-danger"></div>
+        <div class="col-md-4"><label asp-for="Listing.Make" class="form-label"></label><input asp-for="Listing.Make" class="form-control" /><span asp-validation-for="Listing.Make" class="text-danger"></span></div>
+        <div class="col-md-4"><label asp-for="Listing.Model" class="form-label"></label><input asp-for="Listing.Model" class="form-control" /><span asp-validation-for="Listing.Model" class="text-danger"></span></div>
+        <div class="col-md-4"><label asp-for="Listing.Trim" class="form-label"></label><input asp-for="Listing.Trim" class="form-control" /></div>
+        <div class="col-md-2"><label asp-for="Listing.ModelYear" class="form-label"></label><input asp-for="Listing.ModelYear" class="form-control" /></div>
+        <div class="col-md-3"><label asp-for="Listing.Price" class="form-label"></label><input asp-for="Listing.Price" class="form-control" /></div>
+        <div class="col-md-3"><label asp-for="Listing.MileageKm" class="form-label"></label><input asp-for="Listing.MileageKm" class="form-control" /></div>
+        <div class="col-md-4"><label asp-for="Listing.EngineCapacityCc" class="form-label"></label><input asp-for="Listing.EngineCapacityCc" class="form-control" type="number" min="1" max="10000" /></div>
+        <div class="col-md-4"><label asp-for="Listing.Location" class="form-label"></label><input asp-for="Listing.Location" class="form-control" /></div>
+        <div class="col-md-4"><label asp-for="Listing.BodyType" class="form-label"></label><input asp-for="Listing.BodyType" class="form-control" /></div>
+        <div class="col-md-4"><label asp-for="Listing.Engine" class="form-label"></label><input asp-for="Listing.Engine" class="form-control" /></div>
+        <div class="col-md-4"><label asp-for="Listing.Transmission" class="form-label"></label><input asp-for="Listing.Transmission" class="form-control" /></div>
+        <div class="col-md-4"><label asp-for="Listing.FuelType" class="form-label"></label><select asp-for="Listing.FuelType" class="form-select"><option>Petrol</option><option>Diesel</option><option>Hybrid</option><option>Electric</option><option>LPG</option><option>Other</option></select></div>
+        <div class="col-12 d-flex gap-4"><div class="form-check"><input asp-for="Listing.IsImported" class="form-check-input" /><label asp-for="Listing.IsImported" class="form-check-label"></label></div><div class="form-check"><input asp-for="Listing.IsFourWheelDrive" class="form-check-input" /><label asp-for="Listing.IsFourWheelDrive" class="form-check-label">4x4</label></div><div class="form-check"><input asp-for="Listing.IsElectricVehicle" class="form-check-input" /><label asp-for="Listing.IsElectricVehicle" class="form-check-label">Electric vehicle</label></div></div>
+        <div class="col-12"><label asp-for="Listing.Description" class="form-label"></label><textarea asp-for="Listing.Description" class="form-control" rows="4"></textarea></div>
+        <div class="col-12"><label asp-for="Listing.Images" class="form-label">Add photos</label><input asp-for="Listing.Images" class="form-control" type="file" accept="image/jpeg,image/png,image/webp" multiple /></div>
+        <div class="col-12"><button class="btn btn-primary" type="submit">Save listing</button></div>
+    </form>
+    @if (Model.Images.Count > 0)
+    {
+        <section class="mt-4"><h2 class="h5">Current photos</h2><div class="d-flex flex-wrap gap-3">
+        @foreach (var path in Model.Images) { <img src="@path" alt="Current listing photo" width="180" height="130" class="rounded" style="object-fit:cover" /> }
+        </div></section>
+    }
+</main>
+@section Scripts { <partial name="_ValidationScriptsPartial" /> }

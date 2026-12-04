@@ -24,6 +24,19 @@ public class CarListing
 
     public int MileageKm { get; set; }
 
+    public int? EngineCapacityCc { get; set; }
+
+    [MaxLength(100)] public string Location { get; set; } = string.Empty;
+    [MaxLength(40)] public string BodyType { get; set; } = string.Empty;
+
+    public bool IsImported { get; set; }
+
+    public bool IsFourWheelDrive { get; set; }
+
+    public bool IsHighEndCategory { get; set; }
+
+    public bool IsElectricVehicle { get; set; }
+
     [Required, MaxLength(100)]
     public string Engine { get; set; } = string.Empty;
 
@@ -48,4 +61,14 @@ public class CarListing
 
     public string? SellerId { get; set; }
     public ApplicationUser? Seller { get; set; }
+    public ICollection<CarListingImage> Images { get; set; } = new List<CarListingImage>();
+}
+
+public class CarListingImage
+{
+    public int Id { get; set; }
+    public int CarListingId { get; set; }
+    public CarListing CarListing { get; set; } = null!;
+    [Required, MaxLength(300)] public string Path { get; set; } = string.Empty;
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }

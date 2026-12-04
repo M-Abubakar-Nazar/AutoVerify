@@ -15,9 +15,52 @@ else
                 <tr>
                     <td>@inquiry.VehicleName</td>
                     <td>@inquiry.BuyerName</td>
-                    <td>@(string.IsNullOrWhiteSpace(inquiry.Message) ? "Inspection requested" : inquiry.Message)</td>
-                    <td><span class="badge @(inquiry.Status == "Pending" ? "text-bg-warning" : inquiry.Status == "Completed" ? "text-bg-success" : "text-bg-primary")">@inquiry.Status</span></td>
-                    <td>@inquiry.CreatedAtUtc.ToLocalTime().ToString("MMM d, yyyy")</td>
+                    <td>
+                        <strong>@(inquiry.RequestType == "Seller" ? "Seller inspection" : "Buyer inspection")</strong>
+                        <div>@(string.IsNullOrWhiteSpace(inquiry.Message) ? "Inspection requested" : inquiry.Message)</div>
+                        @if (inquiry.InspectionFee > 0)
+                        {
+                            <div class="small">Fee PKR @inquiry.InspectionFee.ToString("N0")</div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(inquiry.RefundStatus))
+                        {
+                            <div class="small @(inquiry.RefundStatus == "Refunded" ? "text-success" : "text-warning-emphasis")">Refund @inquiry.RefundStatus: PKR @inquiry.RefundAmount.ToString("N0")</div>
+                        }
+                    </td>
+                    <td>
+                        <span class="badge @(inquiry.Status is "Pending" or "AwaitingSellerDecision" or "AwaitingInspectorAssignment" or "AwaitingPayment" ? "text-bg-warning" : inquiry.Status == "Completed" ? "text-bg-success" : "text-bg-primary")">@inquiry.Status</span>
+                        @if (inquiry.Status == "AwaitingSellerDecision" && inquiry.RequestType == "Buyer")
+                        {
+                            <div class="small text-muted">Buyer preferences: @(inquiry.PreferredDate1AtUtc is DateTime first ? AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(first).ToString("MMM d, h:mm tt") : "") @if (inquiry.PreferredDate2AtUtc is DateTime second) { <span> · @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(second).ToString("MMM d, h:mm tt")</span> }</div>
+                            <div class="d-flex gap-1 mt-2">
+                                <form asp-controller="Dashboard" asp-action="ReviewBuyerInspection" method="post">
+                                    @Html.AntiForgeryToken()<input type="hidden" name="inquiryId" value="@inquiry.Id" /><input type="hidden" name="approve" value="true" />
+                                    <button class="btn btn-sm btn-success" type="submit">Approve</button>
+                                </form>
+                                <form asp-controller="Dashboard" asp-action="ReviewBuyerInspection" method="post">
+                                    @Html.AntiForgeryToken()<input type="hidden" name="inquiryId" value="@inquiry.Id" /><input type="hidden" name="approve" value="false" />
+                                    <button class="btn btn-sm btn-outline-danger" type="submit">Reject</button>
+                                </form>
+                            </div>
+                            @if (inquiry.SellerDecisionDueAtUtc is DateTime deadline)
+                            {
+                                <div class="small text-muted">Respond by @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(deadline).ToString("MMM d, h:mm tt")</div>
+                            }
+                        }
+                        @if (inquiry.RequestType == "Seller" && inquiry.CompanyConcession > 0)
+                        {
+                            <div class="small text-muted">Company concession: PKR @inquiry.CompanyConcession.ToString("N0")</div>
+                        }
+                        @if (inquiry.RequestType == "Seller" && inquiry.Status is "AwaitingInspectorAssignment" or "Scheduled")
+                        {
+                            <form asp-controller="Dashboard" asp-action="CancelSellerInspection" method="post" class="mt-2">
+                                @Html.AntiForgeryToken()<input type="hidden" name="inquiryId" value="@inquiry.Id" />
+                                <input class="form-control form-control-sm mb-1" name="reason" maxlength="500" placeholder="Cancellation reason" required />
+                                <button class="btn btn-sm btn-outline-danger" type="submit">Cancel and refund</button>
+                            </form>
+                        }
+                    </td>
+                    <td>@AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(inquiry.CreatedAtUtc).ToString("MMM d, yyyy")</td>
                     <td>
                         @if (inquiry.Status == "Completed")
                         {

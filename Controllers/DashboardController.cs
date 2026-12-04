@@ -3,7 +3,9 @@ using AutoVerifyMVC.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Security.Claims;
+using AutoVerifyMVC.Services;
 
 namespace AutoVerifyMVC.Controllers;
 
@@ -26,23 +28,59 @@ public class DashboardController : Controller
     private readonly IDashboardRepository _dashboardRepository;
     private readonly IAdminRepository _adminRepository;
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly INotificationService _notifications;
+    private readonly IListingPromotionService _promotionService;
+    private readonly IManagedSaleService _managedSaleService;
+    private readonly IInspectionReportService _inspectionReportService;
+    private readonly IWebHostEnvironment _environment;
+    private readonly IVehicleMessagingService _vehicleMessaging;
+    private readonly IInspectionRescheduleService _rescheduleService;
+    private readonly IListingImageService _listingImageService;
+    private readonly ISecurityAuditService _audit;
+    private readonly IAppEmailSender _emailSender;
+    private readonly IConfiguration _configuration;
 
     public DashboardController(
         ICarRepository carRepository,
         IInquiryRepository inquiryRepository,
         IDashboardRepository dashboardRepository,
         IAdminRepository adminRepository,
-        UserManager<ApplicationUser> userManager)
+        UserManager<ApplicationUser> userManager,
+        INotificationService notifications,
+        IListingPromotionService promotionService,
+        IManagedSaleService managedSaleService,
+        IInspectionReportService inspectionReportService,
+        IWebHostEnvironment environment,
+        IVehicleMessagingService vehicleMessaging,
+        IInspectionRescheduleService rescheduleService,
+        IListingImageService listingImageService,
+        ISecurityAuditService audit,
+        IAppEmailSender emailSender,
+        IConfiguration configuration)
     {
         _carRepository = carRepository;
         _inquiryRepository = inquiryRepository;
         _dashboardRepository = dashboardRepository;
         _adminRepository = adminRepository;
         _userManager = userManager;
+        _notifications = notifications;
+        _promotionService = promotionService;
+        _managedSaleService = managedSaleService;
+        _inspectionReportService = inspectionReportService;
+        _environment = environment;
+        _vehicleMessaging = vehicleMessaging;
+        _rescheduleService = rescheduleService;
+        _listingImageService = listingImageService;
+        _audit = audit;
+        _emailSender = emailSender;
+        _configuration = configuration;
     }
 
     public IActionResult Index()
     {
+        var preferredWorkspace = HttpContext.Session.GetString("PreferredWorkspace");
+        if (preferredWorkspace == "Buyer" && User.IsInRole("Buyer")) return RedirectToAction(nameof(Buyer));
+        if (preferredWorkspace == "Seller" && User.IsInRole("Seller")) return RedirectToAction(nameof(Seller));
         if (User.IsInRole("Buyer")) return RedirectToAction(nameof(Buyer));
         if (User.IsInRole("Seller")) return RedirectToAction(nameof(Seller));
         if (User.IsInRole("Inspector")) return RedirectToAction(nameof(Inspector));
@@ -51,14 +89,29 @@ public class DashboardController : Controller
         return Forbid();
     }
 
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public IActionResult SetWorkspace(string workspace)
+    {
+        if (workspace is not ("Buyer" or "Seller") || !User.IsInRole(workspace))
+            return Forbid();
+
+        HttpContext.Session.SetString("PreferredWorkspace", workspace);
+        return RedirectToAction(workspace);
+    }
+
     [Authorize(Roles = "Buyer")]
     public async Task<IActionResult> Buyer(CancellationToken cancellationToken)
     {
         var buyerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var cars = (await _carRepository.GetPublicListingsAsync(null, null, 0, 100, cancellationToken)).Cars;
+        var favorites = await _carRepository.GetFavoriteListingIdsAsync(buyerId, cancellationToken);
+        ViewData["FavoriteListingIds"] = favorites;
         var model = new BuyerDashboardViewModel
         {
-            Cars = (await _carRepository.GetPublicListingsAsync(null, null, 0, 100, cancellationToken)).Cars,
-            Inquiries = await _inquiryRepository.GetBuyerInquiriesAsync(buyerId, cancellationToken)
+            Cars = cars,
+            Inquiries = await _inquiryRepository.GetBuyerInquiriesAsync(buyerId, cancellationToken),
+            FavoriteCars = await _carRepository.GetFavoriteListingsAsync(buyerId, cancellationToken)
         };
         return View(model);
     }
@@ -68,6 +121,8 @@ public class DashboardController : Controller
     {
         var sellerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
         var model = await BuildSellerDashboardAsync(sellerId, cancellationToken);
+        model.ManagedSaleCases = await _managedSaleService.GetSellerCasesAsync(sellerId, cancellationToken);
+        model.PendingReschedules = await _rescheduleService.GetSellerQueueAsync(sellerId, cancellationToken);
         return View(model);
     }
 
@@ -79,15 +134,25 @@ public class DashboardController : Controller
         return View(model);
     }
 
-    [Authorize(Roles = "Administrator")]
+    [Authorize(Roles = "Administrator", Policy = "AdminMfa")]
     public async Task<IActionResult> Admin(string? userSearch, CancellationToken cancellationToken)
     {
         var model = await _adminRepository.GetDashboardAsync(userSearch, cancellationToken);
+        var inspectors = await _userManager.GetUsersInRoleAsync("Inspector");
+        model.InspectorOptions = inspectors.Select(user => new AdminInspectorOptionViewModel
+        {
+            Id = user.Id,
+            Name = string.IsNullOrWhiteSpace(user.FullName) ? user.Email ?? "Inspector" : user.FullName
+        }).ToList();
+        model.ManagedSaleCases = await _managedSaleService.GetAdminCasesAsync(cancellationToken);
+        model.SubmittedReports = await _inspectionReportService.GetSubmittedAsync(cancellationToken);
+        model.PendingRefunds = await _adminRepository.GetPendingInspectionRefundsAsync(cancellationToken);
+        model.PendingReschedules = await _rescheduleService.GetAdminQueueAsync(cancellationToken);
         return View(model);
     }
 
     [HttpGet]
-    [Authorize(Roles = "Administrator")]
+    [Authorize(Roles = "Administrator", Policy = "AdminMfa")]
     public async Task<IActionResult> AdminUsers(string? userSearch, CancellationToken cancellationToken)
     {
         ViewData["UserSearch"] = userSearch?.Trim() ?? string.Empty;
@@ -97,7 +162,7 @@ public class DashboardController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "Administrator")]
+    [Authorize(Roles = "Administrator", Policy = "AdminMfa")]
     public async Task<IActionResult> SetUserSuspension(
         string userId, bool suspend, string? userSearch, CancellationToken cancellationToken)
     {
@@ -149,6 +214,10 @@ public class DashboardController : Controller
         if (result.Succeeded)
             result = await _userManager.UpdateSecurityStampAsync(target);
 
+        if (result.Succeeded)
+            await _audit.RecordAsync(suspend ? "UserSuspended" : "UserRestored", "Succeeded",
+                User.FindFirstValue(ClaimTypes.NameIdentifier), "ApplicationUser", target.Id, cancellationToken: cancellationToken);
+
         var message = result.Succeeded
             ? suspend ? $"Account {target.Email} suspended." : $"Account {target.Email} restored."
             : string.Join(" ", result.Errors.Select(error => error.Description));
@@ -160,11 +229,14 @@ public class DashboardController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "Administrator")]
+    [Authorize(Roles = "Administrator", Policy = "AdminMfa")]
     public async Task<IActionResult> SetListingRemoval(
         int listingId, bool removed, CancellationToken cancellationToken)
     {
         var updated = await _adminRepository.SetListingRemovedAsync(listingId, removed, cancellationToken);
+        if (updated)
+            await _audit.RecordAsync(removed ? "ListingRemoved" : "ListingRestored", "Succeeded",
+                User.FindFirstValue(ClaimTypes.NameIdentifier), "CarListing", listingId.ToString(), cancellationToken: cancellationToken);
         if (IsAjaxRequest())
             return updated
                 ? Ok(new { success = true, removed, status = removed ? "Removed" : "Unavailable", message = removed ? "Listing removed from public browsing." : "Listing restored as unavailable." })
@@ -177,31 +249,85 @@ public class DashboardController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "Administrator")]
-    public async Task<IActionResult> SetInquiryCancellation(
-        int inquiryId, bool cancelled, CancellationToken cancellationToken)
+    [Authorize(Roles = "Administrator", Policy = "AdminMfa")]
+    public async Task<IActionResult> SetListingHighEndCategory(
+        int listingId, bool isHighEnd, CancellationToken cancellationToken)
     {
-        var updated = await _adminRepository.SetInquiryCancelledAsync(inquiryId, cancelled, cancellationToken);
-        if (IsAjaxRequest())
-            return updated
-                ? Ok(new { success = true, cancelled, status = cancelled ? "Cancelled" : "Pending", inspectorName = "Unassigned", message = cancelled ? "Inspection request cancelled." : "Inspection request returned to the unassigned queue." })
-                : Conflict(new { success = false, message = "This request could not be updated; completed requests cannot be cancelled." });
+        var updated = await _adminRepository.SetListingHighEndCategoryAsync(listingId, isHighEnd, cancellationToken);
+        if (updated)
+            await _audit.RecordAsync("ListingCategoryChanged", "Succeeded", User.FindFirstValue(ClaimTypes.NameIdentifier),
+                "CarListing", listingId.ToString(), cancellationToken: cancellationToken);
         TempData[updated ? "AdminMessage" : "AdminError"] = updated
-            ? cancelled ? "Inspection request cancelled." : "Inspection request returned to the unassigned queue."
-            : "This request could not be updated; completed requests cannot be cancelled.";
+            ? "Vehicle inspection category updated."
+            : "Vehicle was not found or its category did not change.";
         return RedirectToAction(nameof(Admin));
     }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "Administrator")]
+    [Authorize(Roles = "Administrator", Policy = "AdminMfa")]
+    public async Task<IActionResult> SetInquiryCancellation(
+        int inquiryId, bool cancelled, string? reason, CancellationToken cancellationToken)
+    {
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var updated = await _adminRepository.SetInquiryCancelledAsync(inquiryId, cancelled, actorId, reason, cancellationToken);
+        if (updated)
+            await _audit.RecordAsync(cancelled ? "InspectionCancelledByAdmin" : "InspectionReopenedByAdmin", "Succeeded",
+                actorId, "CarInquiry", inquiryId.ToString(), cancellationToken: cancellationToken);
+        if (updated && cancelled)
+        {
+            var recipients = await _inquiryRepository.GetNotificationRecipientsAsync(inquiryId, cancellationToken);
+            if (recipients is not null)
+            {
+                var text = "Admin cancelled the inspection request. Any successful simulated payment was refunded in the ledger.";
+                await _notifications.SendAsync(recipients.BuyerId, "InspectionCancelledAndRefunded", text, "CarInquiry", inquiryId, cancellationToken);
+                if (!string.IsNullOrEmpty(recipients.SellerId))
+                    await _notifications.SendAsync(recipients.SellerId, "InspectionCancelled", "Admin cancelled the inspection request.", "CarInquiry", inquiryId, cancellationToken);
+            }
+        }
+        if (IsAjaxRequest())
+            return updated
+                ? Ok(new { success = true, cancelled, status = cancelled ? "Cancelled" : "Pending", inspectorName = "Unassigned", message = cancelled ? "Inspection request cancelled." : "Inspection request returned to the unassigned queue." })
+                : Conflict(new { success = false, message = "This request could not be updated. Provide a reason; in-progress/completed requests and refunded requests cannot be cancelled or reopened." });
+        TempData[updated ? "AdminMessage" : "AdminError"] = updated
+            ? cancelled ? "Inspection request cancelled." : "Inspection request returned to the unassigned queue."
+            : "This request could not be updated. Provide a reason; in-progress/completed requests and refunded requests cannot be cancelled or reopened.";
+        return RedirectToAction(nameof(Admin));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Administrator", Policy = "AdminMfa")]
+    public async Task<IActionResult> ApproveInspectionRefund(int refundId, CancellationToken cancellationToken)
+    {
+        var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var refund = (await _adminRepository.GetPendingInspectionRefundsAsync(cancellationToken))
+            .FirstOrDefault(item => item.Id == refundId);
+        var updated = await _adminRepository.ApproveInspectionRefundAsync(refundId, adminId, cancellationToken);
+        if (updated)
+            await _audit.RecordAsync("InspectionRefundApproved", "Succeeded", adminId, "InspectionRefund",
+                refundId.ToString(), cancellationToken: cancellationToken);
+        if (updated && refund is not null)
+        {
+            var recipients = await _inquiryRepository.GetNotificationRecipientsAsync(refund.CarInquiryId, cancellationToken);
+            await _notifications.SendAsync(recipients!.BuyerId, "InspectionRefundApproved", $"Your simulated refund of PKR {refund.Amount:N0} has been recorded.", "InspectionRefund", refund.Id, cancellationToken);
+            if (!string.IsNullOrEmpty(recipients.SellerId))
+                await _notifications.SendAsync(recipients.SellerId, "InspectionRefundApproved", "Admin approved the inspection refund.", "InspectionRefund", refund.Id, cancellationToken);
+        }
+        TempData[updated ? "AdminMessage" : "AdminError"] = updated
+            ? "Refund approval recorded in the simulated payment ledger."
+            : "This refund is no longer pending or does not match a pending payment.";
+        return RedirectToAction(nameof(Admin));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = "Administrator", Policy = "AdminMfa")]
     public async Task<IActionResult> CreateInspector(
         CreateInspectorAccountViewModel model, CancellationToken cancellationToken)
     {
         if (!ModelState.IsValid)
         {
-            if (IsAjaxRequest()) return BadRequest(new { success = false, message = "Enter a valid name, email, and temporary password (at least 8 characters)." });
-            TempData["AdminError"] = "Enter a valid name, email, and temporary password (at least 8 characters).";
+            if (IsAjaxRequest()) return BadRequest(new { success = false, message = "Enter a valid name, email, and temporary password (at least 12 characters with upper, lower, number and symbol)." });
+            TempData["AdminError"] = "Enter a valid name, email, and temporary password (at least 12 characters with upper, lower, number and symbol).";
             return RedirectToAction(nameof(Admin));
         }
 
@@ -217,7 +343,7 @@ public class DashboardController : Controller
             UserName = model.Email.Trim(),
             Email = model.Email.Trim(),
             FullName = model.FullName.Trim(),
-            EmailConfirmed = true
+            EmailConfirmed = false
         };
         var created = await _userManager.CreateAsync(inspector, model.TemporaryPassword);
         if (!created.Succeeded)
@@ -241,7 +367,18 @@ public class DashboardController : Controller
             return RedirectToAction(nameof(Admin));
         }
 
-        var successMessage = $"Inspector account created for {inspector.Email}. Share the temporary password securely.";
+        var confirmationToken = await _userManager.GenerateEmailConfirmationTokenAsync(inspector);
+        var confirmationLink = BuildEmailLink("ConfirmEmail", new Dictionary<string, string?>
+        {
+            ["userId"] = inspector.Id, ["token"] = confirmationToken
+        });
+        var delivered = await _emailSender.SendAsync(inspector.Email!, "Confirm your AutoVerify inspector account",
+            $"<p>An administrator created an AutoVerify inspector account for this email.</p><p><a href=\"{System.Net.WebUtility.HtmlEncode(confirmationLink)}\">Confirm email</a></p><p>The confirmation link expires in three hours. Contact the administrator if you were not expecting this message.</p>", cancellationToken);
+        var successMessage = delivered
+            ? $"Inspector account created for {inspector.Email}. Verification email delivered; share the temporary password with the inspector securely."
+            : $"Inspector account created for {inspector.Email}, but verification email delivery failed. The account remains inactive; configure SMTP and use Resend verification. Share the temporary password securely only after verifying the recipient.";
+        await _audit.RecordAsync("InspectorAccountCreated", "Succeeded", User.FindFirstValue(ClaimTypes.NameIdentifier),
+            "ApplicationUser", inspector.Id, cancellationToken: cancellationToken);
         if (IsAjaxRequest()) return Ok(new { success = true, message = successMessage });
         TempData["AdminMessage"] = successMessage;
         return RedirectToAction(nameof(Admin));
@@ -254,6 +391,7 @@ public class DashboardController : Controller
     {
         var inspectorId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
         var claimed = await _inquiryRepository.ClaimInspectionAsync(inquiryId, inspectorId, cancellationToken);
+        if (claimed) await _audit.RecordAsync("InspectionClaimed", "Succeeded", inspectorId, "CarInquiry", inquiryId.ToString(), cancellationToken: cancellationToken);
         if (IsAjaxRequest())
             return claimed ? Ok(new { success = true, message = "Inspection assigned to you." })
                 : Conflict(new { success = false, message = "This request has already been claimed or is no longer pending." });
@@ -266,6 +404,144 @@ public class DashboardController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize(Roles = "Inspector")]
+    public async Task<IActionResult> StartInspection(int inquiryId, CancellationToken cancellationToken)
+    {
+        var inspectorId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var started = await _inquiryRepository.StartInspectionAsync(inquiryId, inspectorId, cancellationToken);
+        if (started) await _audit.RecordAsync("InspectionStarted", "Succeeded", inspectorId, "CarInquiry", inquiryId.ToString(), cancellationToken: cancellationToken);
+        TempData[started ? "InspectorMessage" : "InspectorError"] = started
+            ? "Inspection started. Submit the checklist when complete."
+            : "This scheduled, paid inspection is not assigned to your account.";
+        return RedirectToAction(nameof(Inspector));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = "Seller")]
+    public async Task<IActionResult> ReviewBuyerInspection(
+        int inquiryId, bool approve, CancellationToken cancellationToken)
+    {
+        var sellerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var updated = await _inquiryRepository.DecideSellerRequestAsync(
+            inquiryId, sellerId, approve, cancellationToken);
+        if (!updated)
+        {
+            TempData["SellerError"] = "This request has expired or is not for one of your vehicles.";
+            return RedirectToAction(nameof(Seller));
+        }
+        await _audit.RecordAsync(approve ? "SellerApprovedInspectionAccess" : "SellerRejectedInspectionAccess", "Succeeded",
+            sellerId, "CarInquiry", inquiryId.ToString(), cancellationToken: cancellationToken);
+
+        var recipients = await _inquiryRepository.GetNotificationRecipientsAsync(inquiryId, cancellationToken);
+        if (recipients is not null)
+            await _notifications.SendAsync(recipients.BuyerId,
+                approve ? "InspectionRequestApproved" : "InspectionRequestRejected",
+                approve ? "The seller approved your inspection request. Admin will assign an inspector." : "The seller declined your inspection request.",
+                "CarInquiry", inquiryId, cancellationToken);
+        TempData["SellerMessage"] = approve ? "Request approved. Admin can now assign an inspector." : "Request rejected.";
+        return RedirectToAction(nameof(Seller));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = "Administrator", Policy = "AdminMfa")]
+    public async Task<IActionResult> AssignInspection(
+        int inquiryId, string inspectorId, DateTime appointmentAt, CancellationToken cancellationToken)
+    {
+        var inspector = await _userManager.FindByIdAsync(inspectorId);
+        if (inspector is null || !await _userManager.IsInRoleAsync(inspector, "Inspector"))
+        {
+            TempData["AdminError"] = "Choose an approved inspector account.";
+            return RedirectToAction(nameof(Admin));
+        }
+
+        var appointmentUtc = PakistanTime.ToUtc(appointmentAt);
+        var assigned = await _inquiryRepository.AssignInspectorAsync(
+            inquiryId, inspectorId, appointmentUtc, cancellationToken);
+        if (!assigned)
+        {
+            TempData["AdminError"] = "The inspection could not be assigned or scheduled.";
+            return RedirectToAction(nameof(Admin));
+        }
+        await _audit.RecordAsync("InspectorAssigned", "Succeeded", User.FindFirstValue(ClaimTypes.NameIdentifier),
+            "CarInquiry", inquiryId.ToString(), cancellationToken: cancellationToken);
+
+        var recipients = await _inquiryRepository.GetNotificationRecipientsAsync(inquiryId, cancellationToken);
+        if (recipients is not null)
+        {
+            await _notifications.SendAsync(recipients.BuyerId, "InspectorAssigned",
+                "An approved inspector has been assigned. " + (recipients.PaidAtUtc is null
+                    ? "Complete simulated payment to unlock the appointment details."
+                    : "Review your dashboard for the updated appointment details."),
+                "CarInquiry", inquiryId, cancellationToken);
+            if (!string.IsNullOrEmpty(recipients.SellerId))
+                await _notifications.SendAsync(recipients.SellerId, "InspectorAssigned",
+                    "An inspector has been assigned to the vehicle inspection.", "CarInquiry", inquiryId, cancellationToken);
+        }
+        await _notifications.SendAsync(inspectorId, "InspectionAssigned",
+            $"You have been assigned an inspection request #{inquiryId}.", "CarInquiry", inquiryId, cancellationToken);
+        TempData["AdminMessage"] = "Inspector assigned. Buyer payment is required before appointment details unlock.";
+        return RedirectToAction(nameof(Admin));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = "Buyer")]
+    public async Task<IActionResult> PayInspection(int inquiryId, CancellationToken cancellationToken)
+    {
+        var buyerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var paid = await _inquiryRepository.PayBuyerInspectionAsync(inquiryId, buyerId, cancellationToken);
+        if (!paid)
+        {
+            TempData["BuyerError"] = "Payment is available only after Admin assigns an inspector and schedule.";
+            return RedirectToAction(nameof(Buyer));
+        }
+        await _audit.RecordAsync("InspectionPayment", "Succeeded", buyerId, "CarInquiry", inquiryId.ToString(), cancellationToken: cancellationToken);
+
+        var recipients = await _inquiryRepository.GetNotificationRecipientsAsync(inquiryId, cancellationToken);
+        if (recipients is not null)
+        {
+            if (!string.IsNullOrEmpty(recipients.SellerId))
+                await _notifications.SendAsync(recipients.SellerId, "InspectionPaymentRecorded",
+                    "Buyer simulated inspection payment was recorded.", "CarInquiry", inquiryId, cancellationToken);
+            if (!string.IsNullOrEmpty(recipients.InspectorId))
+                await _notifications.SendAsync(recipients.InspectorId, "InspectionPaymentRecorded",
+                    "Payment is confirmed. Appointment details are now unlocked.", "CarInquiry", inquiryId, cancellationToken);
+        }
+        TempData["BuyerMessage"] = "Simulated payment recorded. Your appointment details are unlocked.";
+        return RedirectToAction(nameof(Buyer));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = "Buyer")]
+    public async Task<IActionResult> CancelInspection(
+        int inquiryId, string reason, CancellationToken cancellationToken)
+    {
+        var buyerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var cancelled = await _inquiryRepository.CancelBuyerInspectionAsync(
+            inquiryId, buyerId, reason, cancellationToken);
+        TempData[cancelled ? "BuyerMessage" : "BuyerError"] = cancelled
+            ? "Request cancelled. Any successful simulated payment is awaiting Admin refund approval."
+            : "The request cannot be cancelled now. Inspection may already be in progress.";
+        if (cancelled)
+        {
+            await _audit.RecordAsync("InspectionCancellation", "Succeeded", buyerId, "CarInquiry", inquiryId.ToString(), cancellationToken: cancellationToken);
+            var recipients = await _inquiryRepository.GetNotificationRecipientsAsync(inquiryId, cancellationToken);
+            await _notifications.SendAsync(buyerId, "InspectionRefundPending", "Your cancellation was recorded. Any successful payment is awaiting Admin approval of its full simulated refund.", "CarInquiry", inquiryId, cancellationToken);
+            if (!string.IsNullOrEmpty(recipients?.SellerId))
+                await _notifications.SendAsync(recipients.SellerId, "InspectionCancelled",
+                    "The buyer cancelled an inspection request. Any successful payment is awaiting Admin approval of its full simulated refund.",
+                    "CarInquiry", inquiryId, cancellationToken);
+            await NotifyAdministratorsAsync("InspectionRefundPending", $"Inspection request #{inquiryId} was cancelled; review any pending full refund.", "CarInquiry", inquiryId, cancellationToken);
+        }
+        return RedirectToAction(nameof(Buyer));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = "Inspector")]
+    [RequestSizeLimit(20 * 1024 * 1024)]
     public async Task<IActionResult> SubmitInspectionReport(
         InspectionReportInputModel report, CancellationToken cancellationToken)
     {
@@ -277,27 +553,135 @@ public class DashboardController : Controller
         }
 
         var inspectorId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
-        var saved = await _inquiryRepository.SubmitInspectionReportAsync(report, inspectorId, cancellationToken);
+        var result = await _inspectionReportService.SubmitAsync(report, inspectorId, _environment.ContentRootPath, cancellationToken);
         if (IsAjaxRequest())
-            return saved ? Ok(new { success = true, message = "Inspection report submitted." })
-                : Conflict(new { success = false, message = "This inspection is not assigned to your account or has already been completed." });
-        TempData[saved ? "InspectorMessage" : "InspectorError"] = saved
-            ? "Inspection report submitted."
-            : "This inspection is not assigned to your account or has already been completed.";
+            return result.Succeeded ? Ok(new { success = true, message = result.Message })
+                : Conflict(new { success = false, message = result.Message });
+        TempData[result.Succeeded ? "InspectorMessage" : "InspectorError"] = result.Message;
         return RedirectToAction(nameof(Inspector));
     }
 
-    [HttpGet]
-    [Authorize(Roles = "Buyer")]
-    public async Task<IActionResult> SearchCars(
-        string? searchTerm, string? priceRange, CancellationToken cancellationToken)
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Administrator", Policy = "AdminMfa")]
+    public async Task<IActionResult> ReviewInspectionReport(int reportId, bool publish, string? notes, CancellationToken cancellationToken)
     {
-        var cars = await _carRepository.GetPublicListingsAsync(searchTerm, priceRange, 0, 100, cancellationToken);
-        return PartialView("_BuyerCarCards", cars.Cars);
+        var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await _inspectionReportService.ReviewAsync(reportId, adminId, publish, notes, cancellationToken);
+        if (result.Succeeded)
+            await _audit.RecordAsync(publish ? "InspectionReportPublished" : "InspectionReportRevisionRequested", "Succeeded",
+                adminId, "InspectionReport", reportId.ToString(), cancellationToken: cancellationToken);
+        TempData[result.Succeeded ? "AdminMessage" : "AdminError"] = result.Message;
+        return RedirectToAction(nameof(Admin));
     }
 
     [HttpGet]
-    [Authorize(Roles = "Buyer")]
+    [Authorize(Roles = "Buyer"), EnableRateLimiting("browse")]
+    public async Task<IActionResult> SearchCars(
+        string? searchTerm, string? priceRange, CarSearchFilters filters, CancellationToken cancellationToken)
+    {
+        var cars = await _carRepository.GetPublicListingsAsync(searchTerm, priceRange, 0, 100, cancellationToken, filters);
+        var buyerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var favorites = await _carRepository.GetFavoriteListingIdsAsync(buyerId, cancellationToken);
+        ViewData["FavoriteListingIds"] = favorites;
+        return PartialView("_BuyerCarCards", cars.Cars);
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Buyer")]
+    public async Task<IActionResult> ToggleFavorite(int listingId, CancellationToken cancellationToken)
+    {
+        var buyerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var listing = await _carRepository.FindByIdAsync(listingId, cancellationToken);
+        if (listing is null || listing.Status != "Available")
+            return NotFound(new { success = false, message = "Vehicle is unavailable or could not be saved." });
+        var nowFavorite = await _carRepository.ToggleFavoriteAsync(listingId, buyerId, cancellationToken);
+        return Ok(new { success = true, isFavorite = nowFavorite, message = nowFavorite ? "Vehicle saved to favorites." : "Vehicle removed from favorites." });
+    }
+
+    [Authorize(Roles = "Buyer, Seller")]
+    public async Task<IActionResult> Messages(CancellationToken cancellationToken)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        return View(new VehicleConversationsViewModel
+        {
+            Conversations = await _vehicleMessaging.GetConversationsAsync(userId, cancellationToken)
+        });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Buyer")]
+    public async Task<IActionResult> MessageSeller(SendVehicleMessageInputModel model, CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid)
+        {
+            TempData["MessageError"] = "Enter a message of up to 2,000 characters.";
+            return RedirectToAction("VehicleDetails", "Home", new { id = model.ListingId });
+        }
+        var buyerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await _vehicleMessaging.SendToSellerAsync(model.ListingId, buyerId, model.Body, cancellationToken);
+        TempData[result.Succeeded ? "MessageSuccess" : "MessageError"] = result.Message;
+        return result.Succeeded ? RedirectToAction(nameof(Messages)) : RedirectToAction("VehicleDetails", "Home", new { id = model.ListingId });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Buyer, Seller")]
+    public async Task<IActionResult> ReplyToVehicleConversation(int conversationId, string body, CancellationToken cancellationToken)
+    {
+        var senderId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await _vehicleMessaging.ReplyAsync(conversationId, senderId, body, cancellationToken);
+        TempData[result.Succeeded ? "MessageSuccess" : "MessageError"] = result.Message;
+        return RedirectToAction(nameof(Messages));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Buyer")]
+    public async Task<IActionResult> ProposeInspectionReschedule(int inquiryId, DateTime proposedAt, string reason, CancellationToken cancellationToken)
+    {
+        var buyerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await _rescheduleService.ProposeAsync(inquiryId, buyerId, PakistanTime.ToUtc(proposedAt), reason, cancellationToken);
+        TempData[result.Succeeded ? "BuyerMessage" : "BuyerError"] = result.Message;
+        return RedirectToAction(nameof(Buyer));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Seller")]
+    public async Task<IActionResult> RespondToInspectionReschedule(int rescheduleId, bool accept, string? note, CancellationToken cancellationToken)
+    {
+        var sellerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await _rescheduleService.SellerRespondAsync(rescheduleId, sellerId, accept, note, cancellationToken);
+        TempData[result.Succeeded ? "SellerMessage" : "SellerError"] = result.Message;
+        return RedirectToAction(nameof(Seller));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Administrator", Policy = "AdminMfa")]
+    public async Task<IActionResult> ConfirmInspectionReschedule(int rescheduleId, string inspectorId, DateTime appointmentAt, CancellationToken cancellationToken)
+    {
+        var inspector = await _userManager.FindByIdAsync(inspectorId);
+        if (inspector is null || !await _userManager.IsInRoleAsync(inspector, "Inspector"))
+        {
+            TempData["AdminError"] = "Choose an approved inspector to reconfirm availability.";
+            return RedirectToAction(nameof(Admin));
+        }
+        var waitingRequest = (await _rescheduleService.GetAdminQueueAsync(cancellationToken)).FirstOrDefault(item => item.Id == rescheduleId);
+        if (waitingRequest is null)
+        {
+            TempData["AdminError"] = "This reschedule request is no longer awaiting Admin confirmation.";
+            return RedirectToAction(nameof(Admin));
+        }
+        var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await _rescheduleService.AdminConfirmAsync(rescheduleId, inspectorId, PakistanTime.ToUtc(appointmentAt), adminId, cancellationToken);
+        if (result.Succeeded)
+            await _audit.RecordAsync("InspectionRescheduleConfirmed", "Succeeded", adminId, "InspectionReschedule",
+                rescheduleId.ToString(), cancellationToken: cancellationToken);
+        if (result.Succeeded)
+        {
+            var recipients = await _inquiryRepository.GetNotificationRecipientsAsync(waitingRequest.CarInquiryId, cancellationToken);
+            if (result.PreviousInspectorId is not null && result.PreviousInspectorId != inspectorId)
+                await _notifications.SendAsync(result.PreviousInspectorId, "InspectionReassigned", $"Inspection request #{waitingRequest.CarInquiryId} was reassigned after a reschedule.", "InspectionReschedule", rescheduleId, cancellationToken);
+            await _notifications.SendAsync(inspectorId, "InspectionRescheduledAssignment", $"Inspection request #{waitingRequest.CarInquiryId} was rescheduled and assigned to you.", "InspectionReschedule", rescheduleId, cancellationToken);
+            if (!string.IsNullOrEmpty(recipients?.SellerId))
+                await _notifications.SendAsync(recipients.SellerId, "InspectionRescheduled", "Admin finalized the rescheduled appointment after reconfirming inspector availability.", "InspectionReschedule", rescheduleId, cancellationToken);
+        }
+        TempData[result.Succeeded ? "AdminMessage" : "AdminError"] = result.Message;
+        return RedirectToAction(nameof(Admin));
+    }
+
+    [HttpGet]
+    [Authorize(Roles = "Buyer"), EnableRateLimiting("browse")]
     public async Task<IActionResult> BuyerInquiries(CancellationToken cancellationToken)
     {
         var buyerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
@@ -313,22 +697,122 @@ public class DashboardController : Controller
     {
         if (!ModelState.IsValid)
             return BadRequest(new { success = false, message = "Please check the request details." });
+        if (model.PreferredDate1At is null && model.PreferredDate2At is null)
+            return BadRequest(new { success = false, message = "Choose at least one preferred inspection date." });
+        if ((model.PreferredDate1At is DateTime firstDate && firstDate <= PakistanTime.NowLocal)
+            || (model.PreferredDate2At is DateTime secondDate && secondDate <= PakistanTime.NowLocal))
+            return BadRequest(new { success = false, message = "Preferred inspection dates must be in the future." });
 
         var car = await _carRepository.FindByIdAsync(model.CarListingId, cancellationToken);
         if (car is null || car.Status != "Available" || string.IsNullOrWhiteSpace(car.SellerId))
             return Conflict(new { success = false, message = "This vehicle is no longer available for inspection requests." });
 
         var buyerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
-        await _inquiryRepository.CreateAsync(new CarInquiry
+        if (await _inquiryRepository.HasActiveBuyerRequestAsync(car.Id, buyerId, cancellationToken))
+            return Conflict(new { success = false, message = "You already have an active inspection request for this vehicle." });
+        InspectionFeeQuote quote;
+        try { quote = InspectionFeeCalculator.Calculate(car); }
+        catch (ArgumentException) { return Conflict(new { success = false, message = "The seller must enter the vehicle's engine capacity before an inspection can be requested." }); }
+
+        var inquiryId = await _inquiryRepository.CreateBuyerInspectionRequestAsync(new CarInquiry
         {
             CarListingId = car.Id,
             BuyerId = buyerId,
             Message = model.Message?.Trim() ?? string.Empty,
-            Status = "Pending",
+            Status = "AwaitingSellerDecision",
+            RequestType = "Buyer",
+            InspectionFee = quote.Fee,
+            FeeCategory = quote.Category,
+            SellerDecisionDueAtUtc = DateTime.UtcNow.AddDays(3),
+            PreferredDate1AtUtc = ToUtc(model.PreferredDate1At),
+            PreferredDate2AtUtc = ToUtc(model.PreferredDate2At),
             CreatedAtUtc = DateTime.UtcNow
         }, cancellationToken);
 
+        if (inquiryId == 0)
+            return Conflict(new { success = false, message = "You already have an active inspection request for this vehicle." });
+
+        await _audit.RecordAsync("BuyerInspectionRequested", "Succeeded", buyerId, "CarInquiry", inquiryId.ToString(), cancellationToken: cancellationToken);
+
+        await _notifications.SendAsync(car.SellerId, "InspectionRequestReceived",
+            "A buyer sent an inspection request for your vehicle.", "CarInquiry", inquiryId, cancellationToken);
+
         return Ok(new { success = true, message = "Inspection request sent." });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = "Seller")]
+    public async Task<IActionResult> RequestSellerInspection(int listingId, CancellationToken cancellationToken)
+    {
+        var sellerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var car = await _carRepository.FindByIdAsync(listingId, cancellationToken);
+        if (car is null || car.SellerId != sellerId || car.Status != "Available")
+        {
+            TempData["SellerError"] = "Seller inspection is available only for your active published listing.";
+            return RedirectToAction(nameof(Seller));
+        }
+
+        InspectionFeeQuote quote;
+        try { quote = InspectionFeeCalculator.Calculate(car); }
+        catch (ArgumentException)
+        {
+            TempData["SellerError"] = "Enter the vehicle's engine capacity in CC before requesting an inspection.";
+            return RedirectToAction(nameof(Seller));
+        }
+
+        var sellerPayment = quote.Fee * 0.85m;
+        var inquiryId = await _inquiryRepository.CreateSellerInspectionRequestAsync(new CarInquiry
+        {
+            CarListingId = car.Id,
+            BuyerId = sellerId,
+            Message = "Seller requested an independent inspection.",
+            Status = "AwaitingInspectorAssignment",
+            RequestType = "Seller",
+            InspectionFee = quote.Fee,
+            CompanyConcession = quote.Fee * 0.15m,
+            FeeCategory = quote.Category,
+            CreatedAtUtc = DateTime.UtcNow
+        }, sellerPayment, cancellationToken);
+
+        if (inquiryId == 0)
+        {
+            TempData["SellerError"] = "You already have an active inspection request for this vehicle.";
+            return RedirectToAction(nameof(Seller));
+        }
+
+        await _audit.RecordAsync("SellerInspectionRequested", "Succeeded", sellerId, "CarInquiry", inquiryId.ToString(), cancellationToken: cancellationToken);
+
+        var admins = await _userManager.GetUsersInRoleAsync("Administrator");
+        foreach (var admin in admins)
+            await _notifications.SendAsync(admin.Id, "SellerInspectionRequested",
+                "A listed seller requested an inspection; the 15% company concession was recorded.",
+                "CarInquiry", inquiryId, cancellationToken);
+        TempData["SellerMessage"] = $"Seller payment recorded: PKR {sellerPayment:N0} (85%). AutoVerify concession: PKR {quote.Fee * 0.15m:N0}. Admin will assign an inspector.";
+        return RedirectToAction(nameof(Seller));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = "Seller")]
+    public async Task<IActionResult> CancelSellerInspection(
+        int inquiryId, string reason, CancellationToken cancellationToken)
+    {
+        var sellerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var cancelled = await _inquiryRepository.CancelSellerInspectionAsync(
+            inquiryId, sellerId, reason, cancellationToken);
+        TempData[cancelled ? "SellerMessage" : "SellerError"] = cancelled
+            ? "Seller inspection cancelled. Any successful simulated payment is awaiting Admin refund approval."
+            : "The inspection can no longer be cancelled because it is in progress or complete.";
+        if (cancelled)
+        {
+            await _audit.RecordAsync("InspectionCancellation", "Succeeded", sellerId, "CarInquiry", inquiryId.ToString(), cancellationToken: cancellationToken);
+            var recipients = await _inquiryRepository.GetNotificationRecipientsAsync(inquiryId, cancellationToken);
+            if (!string.IsNullOrEmpty(recipients?.BuyerId))
+                await _notifications.SendAsync(recipients.BuyerId, "SellerCancelledInspection", "The seller cancelled the inspection. Any successful simulated payment is awaiting Admin approval of a full refund.", "CarInquiry", inquiryId, cancellationToken);
+            await NotifyAdministratorsAsync("InspectionRefundPending", $"Seller cancelled inspection request #{inquiryId}; review any pending full refund.", "CarInquiry", inquiryId, cancellationToken);
+        }
+        return RedirectToAction(nameof(Seller));
     }
 
     [HttpPost]
@@ -345,7 +829,9 @@ public class DashboardController : Controller
         var updated = await _carRepository.UpdateStatusAsync(
             model.ListingId, sellerId, model.Status, cancellationToken);
         if (!updated)
-            return NotFound(new { success = false, message = "Listing not found or not available to this seller." });
+            return NotFound(new { success = false, message = "Listing not found, or an active managed-sale case must be classified by Admin before changing its status." });
+
+        await _audit.RecordAsync("ListingStatusChanged", "Succeeded", sellerId, "CarListing", model.ListingId.ToString(), cancellationToken: cancellationToken);
 
         return Ok(new { success = true, status = model.Status, message = "Listing status updated." });
     }
@@ -353,6 +839,7 @@ public class DashboardController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize(Roles = "Seller")]
+    [RequestSizeLimit(45 * 1024 * 1024)]
     public async Task<IActionResult> CreateListing(
         [Bind(Prefix = "CreateListing")] CreateCarListingViewModel input,
         CancellationToken cancellationToken)
@@ -371,7 +858,7 @@ public class DashboardController : Controller
             return View("Seller", dashboard);
         }
 
-        await _carRepository.CreateAsync(new CarListing
+        var listingId = await _carRepository.CreateAsync(new CarListing
         {
             SeedKey = $"seller-{Guid.NewGuid():N}",
             Make = input.Make.Trim(),
@@ -380,9 +867,15 @@ public class DashboardController : Controller
             ModelYear = input.ModelYear,
             Price = input.Price,
             MileageKm = input.MileageKm,
+            EngineCapacityCc = input.EngineCapacityCc,
+            Location = input.Location.Trim(),
+            BodyType = input.BodyType.Trim(),
+            IsImported = input.IsImported,
+            IsFourWheelDrive = input.IsFourWheelDrive,
             Engine = input.Engine.Trim(),
             Transmission = input.Transmission.Trim(),
             FuelType = input.FuelType.Trim(),
+            IsElectricVehicle = input.IsElectricVehicle || input.FuelType == "Electric",
             Description = input.Description.Trim(),
             ImagePath = imagePath,
             Status = "Available",
@@ -391,8 +884,209 @@ public class DashboardController : Controller
             CreatedAtUtc = DateTime.UtcNow
         }, cancellationToken);
 
+        await _audit.RecordAsync("ListingCreated", "Succeeded", sellerId, "CarListing", listingId.ToString(), cancellationToken: cancellationToken);
+
+        if (input.Images.Count > 0)
+        {
+            var imageResult = await _listingImageService.AddImagesAsync(listingId, sellerId, input.Images, cancellationToken);
+            TempData[imageResult.Succeeded ? "SellerMessage" : "SellerError"] = imageResult.Succeeded
+                ? $"Your vehicle listing was added. {imageResult.Message}"
+                : $"Your vehicle listing was added, but photo upload failed: {imageResult.Message}";
+            return RedirectToAction(nameof(Seller));
+        }
+
         TempData["SellerMessage"] = "Your vehicle listing has been added.";
         return RedirectToAction(nameof(Seller));
+    }
+
+    [HttpGet, Authorize(Roles = "Seller")]
+    public async Task<IActionResult> EditListing(int id, CancellationToken cancellationToken)
+    {
+        var sellerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var listing = await _carRepository.FindOwnedForEditAsync(id, sellerId, cancellationToken);
+        if (listing is null) return NotFound();
+        return View(new EditCarListingViewModel
+        {
+            ListingId = listing.Id,
+            Listing = new CreateCarListingViewModel
+            {
+                Make = listing.Make, Model = listing.Model, Trim = listing.Trim, ModelYear = listing.ModelYear,
+                Price = listing.Price, MileageKm = listing.MileageKm, EngineCapacityCc = listing.EngineCapacityCc ?? 1,
+                Location = listing.Location, BodyType = listing.BodyType,
+                IsImported = listing.IsImported, IsFourWheelDrive = listing.IsFourWheelDrive,
+                IsElectricVehicle = listing.IsElectricVehicle, Engine = listing.Engine,
+                Transmission = listing.Transmission, FuelType = listing.FuelType,
+                Description = listing.Description, ImagePath = listing.ImagePath
+            },
+            Images = (await _carRepository.GetOwnedListingImagesAsync(id, sellerId, cancellationToken)).Select(image => image.Path).ToList()
+        });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Seller")]
+    [RequestSizeLimit(45 * 1024 * 1024)]
+    public async Task<IActionResult> EditListing(EditCarListingViewModel model, CancellationToken cancellationToken)
+    {
+        var sellerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        if (!ModelState.IsValid)
+        {
+            var listing = await _carRepository.FindOwnedForEditAsync(model.ListingId, sellerId, cancellationToken);
+            if (listing is null) return NotFound();
+            model.Images = (await _carRepository.GetOwnedListingImagesAsync(model.ListingId, sellerId, cancellationToken)).Select(image => image.Path).ToList();
+            return View(model);
+        }
+        var owned = await _carRepository.FindOwnedForEditAsync(model.ListingId, sellerId, cancellationToken);
+        if (owned is null) return NotFound();
+        owned.Make = model.Listing.Make.Trim();
+        owned.Model = model.Listing.Model.Trim();
+        owned.Trim = model.Listing.Trim.Trim();
+        owned.ModelYear = model.Listing.ModelYear;
+        owned.Price = model.Listing.Price;
+        owned.MileageKm = model.Listing.MileageKm;
+        owned.EngineCapacityCc = model.Listing.EngineCapacityCc;
+        owned.Location = model.Listing.Location.Trim();
+        owned.BodyType = model.Listing.BodyType.Trim();
+        owned.IsImported = model.Listing.IsImported;
+        owned.IsFourWheelDrive = model.Listing.IsFourWheelDrive;
+        owned.IsElectricVehicle = model.Listing.IsElectricVehicle || model.Listing.FuelType == "Electric";
+        owned.Engine = model.Listing.Engine.Trim();
+        owned.Transmission = model.Listing.Transmission.Trim();
+        owned.FuelType = model.Listing.FuelType.Trim();
+        owned.Description = model.Listing.Description.Trim();
+        var saved = await _carRepository.SaveListingEditsAsync(owned, cancellationToken);
+        if (saved) await _audit.RecordAsync("ListingUpdated", "Succeeded", sellerId, "CarListing", owned.Id.ToString(), cancellationToken: cancellationToken);
+        var imageResult = await _listingImageService.AddImagesAsync(owned.Id, sellerId, model.Listing.Images, cancellationToken);
+        TempData[imageResult.Succeeded ? "SellerMessage" : "SellerError"] = saved && imageResult.Succeeded
+            ? $"Listing updated. {imageResult.Message}"
+            : imageResult.Message;
+        return RedirectToAction(nameof(Seller));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Seller")]
+    public async Task<IActionResult> DeleteListingImage(int imageId, CancellationToken cancellationToken)
+    {
+        var sellerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await _listingImageService.DeleteImageAsync(imageId, sellerId, cancellationToken);
+        if (result.Succeeded) await _audit.RecordAsync("ListingImageDeleted", "Succeeded", sellerId, "CarListingImage", imageId.ToString(), cancellationToken: cancellationToken);
+        TempData[result.Succeeded ? "SellerMessage" : "SellerError"] = result.Message;
+        return RedirectToAction(nameof(Seller));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = "Seller")]
+    public async Task<IActionResult> PromoteListing(int listingId, CancellationToken cancellationToken)
+    {
+        var sellerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await _promotionService.PurchaseAsync(listingId, sellerId, cancellationToken);
+        TempData[result.Succeeded ? "SellerMessage" : "SellerError"] = result.Message;
+        return RedirectToAction(nameof(Seller));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = "Seller")]
+    public async Task<IActionResult> UpdateEngineCapacity(
+        int listingId, int engineCapacityCc, CancellationToken cancellationToken)
+    {
+        if (engineCapacityCc is < 1 or > 10000)
+        {
+            TempData["SellerError"] = "Enter an engine capacity between 1 and 10,000 CC.";
+            return RedirectToAction(nameof(Seller));
+        }
+
+        var sellerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var updated = await _carRepository.UpdateEngineCapacityAsync(
+            listingId, sellerId, engineCapacityCc, cancellationToken);
+        TempData[updated ? "SellerMessage" : "SellerError"] = updated
+            ? "Engine capacity saved. The promotion fee uses this CC value."
+            : "Listing not found or unavailable to this seller.";
+        return RedirectToAction(nameof(Seller));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Seller")]
+    public async Task<IActionResult> RequestManagedSale(int listingId, bool acceptAgreement, CancellationToken cancellationToken)
+    {
+        var sellerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await _managedSaleService.RequestAsync(listingId, sellerId, acceptAgreement, cancellationToken);
+        TempData[result.Succeeded ? "SellerMessage" : "SellerError"] = result.Message;
+        return RedirectToAction(nameof(Seller));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Seller")]
+    public async Task<IActionResult> RespondToManagedEstimate(int caseId, bool accept, decimal? askingPrice, CancellationToken cancellationToken)
+    {
+        var sellerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await _managedSaleService.RespondToEstimateAsync(caseId, sellerId, accept, askingPrice, cancellationToken);
+        TempData[result.Succeeded ? "SellerMessage" : "SellerError"] = result.Message;
+        return RedirectToAction(nameof(Seller));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Seller")]
+    public async Task<IActionResult> RequestManagedSaleCancellation(int caseId, string reason, CancellationToken cancellationToken)
+    {
+        var sellerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await _managedSaleService.RequestCancellationAsync(caseId, sellerId, reason, cancellationToken);
+        TempData[result.Succeeded ? "SellerMessage" : "SellerError"] = result.Message;
+        return RedirectToAction(nameof(Seller));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Seller")]
+    public async Task<IActionResult> ReportManagedIndependentSale(int caseId, string reason, CancellationToken cancellationToken)
+    {
+        var sellerId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await _managedSaleService.ReportIndependentSaleAsync(caseId, sellerId, reason, cancellationToken);
+        TempData[result.Succeeded ? "SellerMessage" : "SellerError"] = result.Message;
+        return RedirectToAction(nameof(Seller));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Administrator", Policy = "AdminMfa")]
+    public async Task<IActionResult> EvaluateManagedSale(int caseId, decimal marketValue, CancellationToken cancellationToken)
+    {
+        var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await _managedSaleService.EvaluateAsync(caseId, marketValue, adminId, cancellationToken);
+        if (result.Succeeded) await _audit.RecordAsync("ManagedSaleEvaluated", "Succeeded", adminId, "ManagedSaleCase", caseId.ToString(), cancellationToken: cancellationToken);
+        TempData[result.Succeeded ? "AdminMessage" : "AdminError"] = result.Message;
+        return RedirectToAction(nameof(Admin));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Administrator", Policy = "AdminMfa")]
+    public async Task<IActionResult> CompleteManagedInspection(int caseId, CancellationToken cancellationToken)
+    {
+        var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await _managedSaleService.CompletePhysicalInspectionAsync(caseId, adminId, cancellationToken);
+        if (result.Succeeded) await _audit.RecordAsync("ManagedSaleInspectionCompleted", "Succeeded", adminId, "ManagedSaleCase", caseId.ToString(), cancellationToken: cancellationToken);
+        TempData[result.Succeeded ? "AdminMessage" : "AdminError"] = result.Message;
+        return RedirectToAction(nameof(Admin));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Administrator", Policy = "AdminMfa")]
+    public async Task<IActionResult> RecordManagedSale(int caseId, decimal salePrice, CancellationToken cancellationToken)
+    {
+        var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await _managedSaleService.RecordSaleAsync(caseId, salePrice, adminId, cancellationToken);
+        if (result.Succeeded) await _audit.RecordAsync("ManagedSaleSettled", "Succeeded", adminId, "ManagedSaleCase", caseId.ToString(), cancellationToken: cancellationToken);
+        TempData[result.Succeeded ? "AdminMessage" : "AdminError"] = result.Message;
+        return RedirectToAction(nameof(Admin));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Administrator", Policy = "AdminMfa")]
+    public async Task<IActionResult> RecordManagedPayout(int caseId, CancellationToken cancellationToken)
+    {
+        var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await _managedSaleService.RecordPayoutAsync(caseId, adminId, cancellationToken);
+        if (result.Succeeded) await _audit.RecordAsync("ManagedSalePayoutRecorded", "Succeeded", adminId, "ManagedSaleCase", caseId.ToString(), cancellationToken: cancellationToken);
+        TempData[result.Succeeded ? "AdminMessage" : "AdminError"] = result.Message;
+        return RedirectToAction(nameof(Admin));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Administrator", Policy = "AdminMfa")]
+    public async Task<IActionResult> CloseManagedSale(int caseId, string eventType, string reason, CancellationToken cancellationToken)
+    {
+        var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await _managedSaleService.CloseWithSellerChargeAsync(caseId, eventType, reason, adminId, cancellationToken);
+        if (result.Succeeded) await _audit.RecordAsync("ManagedSaleClosed", "Succeeded", adminId, "ManagedSaleCase", caseId.ToString(), cancellationToken: cancellationToken);
+        TempData[result.Succeeded ? "AdminMessage" : "AdminError"] = result.Message;
+        return RedirectToAction(nameof(Admin));
     }
 
     private async Task<SellerDashboardViewModel> BuildSellerDashboardAsync(
@@ -414,4 +1108,26 @@ public class DashboardController : Controller
 
     private bool IsAjaxRequest() =>
         string.Equals(Request.Headers["X-Requested-With"], "XMLHttpRequest", StringComparison.OrdinalIgnoreCase);
+
+    private async Task NotifyAdministratorsAsync(string eventType, string message, string relatedType, int relatedId, CancellationToken cancellationToken)
+    {
+        foreach (var admin in await _userManager.GetUsersInRoleAsync("Administrator"))
+            await _notifications.SendAsync(admin.Id, eventType, message, relatedType, relatedId, cancellationToken);
+    }
+
+    private static DateTime? ToUtc(DateTime? localDateTime) => PakistanTime.ToUtc(localDateTime);
+
+    private string BuildEmailLink(string action, IDictionary<string, string?> query)
+    {
+        var baseUrl = _configuration["Email:PublicBaseUrl"];
+        if (string.IsNullOrWhiteSpace(baseUrl) && _environment.IsDevelopment()) baseUrl = "https://localhost:7057";
+        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var origin)
+            || origin.AbsolutePath != "/" || !string.IsNullOrEmpty(origin.Query)
+            || !string.IsNullOrEmpty(origin.Fragment) || !string.IsNullOrEmpty(origin.UserInfo)
+            || origin.Scheme != Uri.UriSchemeHttps && !_environment.IsDevelopment())
+            throw new InvalidOperationException("Email:PublicBaseUrl must be configured as a trusted HTTPS application origin.");
+        var path = Url.Action(action, "Account") ?? throw new InvalidOperationException("Could not generate the account confirmation URL.");
+        var pathAndQuery = Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(path, query);
+        return new Uri(origin, pathAndQuery).ToString();
+    }
 }

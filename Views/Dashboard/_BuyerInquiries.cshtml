@@ -15,10 +15,52 @@ else
                 <tr>
                     <td>@inquiry.VehicleName</td>
                     <td>@(string.IsNullOrWhiteSpace(inquiry.Message) ? "Inspection requested" : inquiry.Message)</td>
-                    <td><span class="badge @(inquiry.Status == "Pending" ? "text-bg-warning" : inquiry.Status == "Completed" ? "text-bg-success" : "text-bg-primary")">@inquiry.Status</span></td>
-                    <td>@inquiry.CreatedAtUtc.ToLocalTime().ToString("MMM d, yyyy")</td>
                     <td>
-                        @if (inquiry.Status == "Completed")
+                        <span class="badge @(inquiry.Status is "AwaitingSellerDecision" or "AwaitingInspectorAssignment" or "AwaitingPayment" ? "text-bg-warning" : inquiry.Status == "Completed" ? "text-bg-success" : inquiry.Status is "Cancelled" or "Expired" or "SellerRejected" ? "text-bg-secondary" : "text-bg-primary")">@inquiry.Status</span>
+                        @if (inquiry.InspectionFee > 0)
+                        {
+                            <div class="small">Fee: PKR @inquiry.InspectionFee.ToString("N0")</div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(inquiry.RefundStatus))
+                        {
+                            <div class="small @(inquiry.RefundStatus == "Refunded" ? "text-success" : "text-warning-emphasis")">Refund @inquiry.RefundStatus: PKR @inquiry.RefundAmount.ToString("N0")</div>
+                        }
+                        @if (inquiry.Status == "AwaitingPayment")
+                        {
+                            <form asp-controller="Dashboard" asp-action="PayInspection" method="post" class="mt-2">
+                                @Html.AntiForgeryToken()<input type="hidden" name="inquiryId" value="@inquiry.Id" />
+                                <button class="btn btn-sm btn-primary" type="submit">Record simulated payment</button>
+                            </form>
+                        }
+                        @if (inquiry.Status is "AwaitingSellerDecision" or "AwaitingInspectorAssignment" or "AwaitingPayment" or "Scheduled" or "ReschedulePendingSeller" or "RescheduleAwaitingAdmin")
+                        {
+                            <form asp-controller="Dashboard" asp-action="CancelInspection" method="post" class="mt-2">
+                                @Html.AntiForgeryToken()<input type="hidden" name="inquiryId" value="@inquiry.Id" />
+                                <input class="form-control form-control-sm mb-1" name="reason" maxlength="500" placeholder="Cancellation reason" required />
+                                <button class="btn btn-sm btn-outline-danger" type="submit">Cancel request</button>
+                            </form>
+                        }
+                        @if (inquiry.Status == "Scheduled" && inquiry.PaidAtUtc is not null && inquiry.AppointmentAtUtc is not null)
+                        {
+                            <details class="mt-2"><summary class="small">Request a new time</summary><form asp-controller="Dashboard" asp-action="ProposeInspectionReschedule" method="post" class="mt-2">
+                                @Html.AntiForgeryToken()<input type="hidden" name="inquiryId" value="@inquiry.Id" />
+                                <label class="form-label small" for="reschedule-time-@inquiry.Id">Proposed appointment (Pakistan time)</label><input id="reschedule-time-@inquiry.Id" class="form-control form-control-sm mb-1" type="datetime-local" name="proposedAt" required />
+                                <label class="form-label small" for="reschedule-reason-@inquiry.Id">Why vehicle access needs to change</label><input id="reschedule-reason-@inquiry.Id" class="form-control form-control-sm mb-1" name="reason" maxlength="500" required />
+                                <button class="btn btn-sm btn-outline-primary" type="submit">Send to seller</button>
+                            </form></details>
+                        }
+                    </td>
+                    <td>@AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(inquiry.CreatedAtUtc).ToString("MMM d, yyyy")</td>
+                    <td>
+                        @if (inquiry.Status == "Scheduled" && inquiry.PaidAtUtc is not null)
+                        {
+                            <span class="small">@(inquiry.AppointmentAtUtc is DateTime appointment ? AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(appointment).ToString("MMM d, yyyy h:mm tt") : "")<br />Inspector: @inquiry.InspectorName</span>
+                        }
+                        else if (inquiry.Status.StartsWith("Reschedule"))
+                        {
+                            <span class="small text-muted">Current appointment paused pending seller and Admin confirmation.<br />Inspector: @inquiry.InspectorName</span>
+                        }
+                        else if (inquiry.Status == "Completed")
                         {
                             <details><summary>View report</summary><div class="small mt-2">Engine: @inquiry.EngineCondition · Transmission: @inquiry.TransmissionCondition · Body: @inquiry.BodyCondition · Brakes: @inquiry.BrakesCondition</div>@if (!string.IsNullOrWhiteSpace(inquiry.InspectionNotes)) { <div class="small mt-1">@inquiry.InspectionNotes</div> }</details>
                         }

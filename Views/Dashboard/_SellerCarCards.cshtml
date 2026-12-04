@@ -14,14 +14,35 @@ else
         var imageUrl = string.IsNullOrWhiteSpace(car.ImagePath) ? defaultImageUrl : car.ImagePath;
         <div class="col d-flex">
             <article class="card h-100 w-100 d-flex flex-column shadow-sm overflow-hidden">
-                <img class="w-100 flex-shrink-0" style="height:210px;object-fit:cover" src="@imageUrl" onerror="this.onerror=null;this.src='@defaultImageUrl';" alt="@car.ModelYear @car.Make @car.Model @car.Trim" />
+                <img class="w-100 flex-shrink-0" style="height:210px;object-fit:cover" src="@imageUrl" data-fallback-image="@defaultImageUrl" alt="@car.ModelYear @car.Make @car.Model @car.Trim" />
                 <div class="card-body d-flex flex-column">
                     <div class="d-flex justify-content-between gap-2 align-items-center mb-2">
                         <span class="badge text-bg-light border">@car.ModelYear</span>
+                        @if (car.IsPromotionActive)
+                        {
+                            <span class="badge text-bg-warning">Promoted</span>
+                        }
                         <span id="listing-status-@car.Id" class="badge @(car.Status == "Sold" ? "text-bg-danger" : car.Status == "Unavailable" ? "text-bg-secondary" : car.Status == "Reserved" ? "text-bg-warning" : "text-bg-success")">@car.Status</span>
                     </div>
                     <h2 class="h5 card-title">@car.ModelYear @car.Make @car.Model @car.Trim</h2>
-                    <p class="small text-muted mb-2">@car.Engine · @car.Transmission · @car.MileageKm.ToString("N0") km · @car.FuelType</p>
+                    @if (car.EngineCapacityCc is int capacityCc)
+                    {
+                        <p class="small text-muted mb-2">Engine capacity: @capacityCc CC</p>
+                    }
+                    <p class="small text-muted mb-2">@car.Engine · @car.Transmission · @car.MileageKm.ToString("N0") km · @car.FuelType · @car.BodyType · @car.Location</p>
+                    @if (car.GalleryImages.Count > 0)
+                    {
+                        <div class="d-flex flex-wrap gap-2 mb-2">
+                        @foreach (var photo in car.GalleryImages)
+                        {
+                            <form asp-action="DeleteListingImage" method="post" class="position-relative">
+                                @Html.AntiForgeryToken()<input type="hidden" name="imageId" value="@photo.Id" />
+                                <img src="@photo.Path" alt="Listing photo" width="64" height="48" style="object-fit:cover" class="rounded" />
+                                <button class="btn btn-sm btn-danger position-absolute top-0 end-0 p-0 px-1" type="submit" aria-label="Delete photo">×</button>
+                            </form>
+                        }
+                        </div>
+                    }
                     <p class="card-text">@car.Description</p>
                     <p class="small text-muted">Seller: @car.SellerName</p>
                     @if (car.Status == "Removed")
@@ -46,7 +67,39 @@ else
                             <div class="js-status-feedback small mt-2" role="status"></div>
                         </form>
                     }
-                    <strong class="text-primary mt-auto pt-3">PKR @car.Price.ToString("N0")</strong>
+                    @if (car.IsPromotionActive && car.PromotionEndsAtUtc is DateTime endsAt)
+                    {
+                        <p class="small text-success mt-3 mb-1">Promoted until @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(endsAt).ToString("MMM d, yyyy h:mm tt")</p>
+                    }
+                    else if (car.Status == "Available" && car.EngineCapacityCc is int engineCc)
+                    {
+                        <form asp-controller="Dashboard" asp-action="PromoteListing" method="post" class="mt-3">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="listingId" value="@car.Id" />
+                            <button class="btn btn-sm btn-outline-warning" type="submit">Promote 45 days · PKR @AutoVerifyMVC.Services.PromotionFeeCalculator.Calculate(engineCc).ToString("N0") (simulated)</button>
+                        </form>
+                    }
+                    else if (car.Status == "Available")
+                    {
+                        <form asp-controller="Dashboard" asp-action="UpdateEngineCapacity" method="post" class="mt-3 row g-2">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="listingId" value="@car.Id" />
+                            <div class="col"><label class="visually-hidden" for="capacity-@car.Id">Engine capacity in CC</label><input id="capacity-@car.Id" class="form-control form-control-sm" type="number" name="engineCapacityCc" min="1" max="10000" required placeholder="Engine CC" /></div>
+                            <div class="col-auto"><button class="btn btn-sm btn-outline-primary" type="submit">Save CC</button></div>
+                        </form>
+                    }
+                    @if (car.Status == "Available" && car.EngineCapacityCc is int inspectionCc)
+                    {
+                        var inspectionQuote = AutoVerifyMVC.Services.InspectionFeeCalculator.Calculate(
+                            inspectionCc, car.Make, car.IsImported, car.IsFourWheelDrive,
+                            car.IsHighEndCategory, car.IsElectricVehicle);
+                        <form asp-controller="Dashboard" asp-action="RequestSellerInspection" method="post" class="mt-2">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="listingId" value="@car.Id" />
+                            <button class="btn btn-sm btn-outline-primary" type="submit">Seller inspection: PKR @((inspectionQuote.Fee * 0.85m).ToString("N0")) (85% of PKR @inspectionQuote.Fee.ToString("N0"))</button>
+                        </form>
+                    }
+                    <div class="mt-auto pt-3 d-flex justify-content-between align-items-center"><strong class="text-primary">PKR @car.Price.ToString("N0")</strong><a class="btn btn-sm btn-outline-secondary" asp-action="EditListing" asp-route-id="@car.Id">Edit listing / photos</a></div>
                 </div>
             </article>
         </div>

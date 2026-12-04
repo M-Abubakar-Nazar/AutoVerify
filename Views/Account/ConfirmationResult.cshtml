@@ -1,0 +1,16 @@
+@model AutoVerifyMVC.Models.ConfirmationResultViewModel
+@{ ViewData["Title"] = "Account verification"; }
+<main class="container py-5"><div class="auth-card p-4 p-md-5 mx-auto" style="max-width:640px">
+    @if (Model.Succeeded && Model.PasswordReset)
+    {
+        <h1 class="h3">Password updated</h1><p>Your password was reset. Existing sign-in sessions have been invalidated.</p><a asp-action="Login" class="btn btn-primary">Sign in</a>
+    }
+    else if (Model.Succeeded)
+    {
+        <h1 class="h3">Email confirmed</h1><p>Your account is active. Sign in to continue.</p><a asp-action="Login" class="btn btn-primary">Sign in</a>
+    }
+    else
+    {
+        <h1 class="h3">Link unavailable</h1><p>This link is invalid, expired, or already used.</p><a asp-action="ResendConfirmation" class="btn btn-outline-primary">Request a new verification link</a>
+    }
+</div></main>
