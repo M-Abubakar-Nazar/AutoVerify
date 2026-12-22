@@ -167,6 +167,8 @@ var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
+    // Create the database and apply pending migrations before seeding, so a fresh server can start
+    await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Database.MigrateAsync();
     await IdentitySeeder.SeedRolesAsync(scope.ServiceProvider);
     await IdentitySeeder.SeedBootstrapAdministratorAsync(scope.ServiceProvider, app.Configuration);
     await CarDataSeeder.SeedAsync(scope.ServiceProvider);
