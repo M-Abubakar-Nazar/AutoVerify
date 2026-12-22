@@ -9,3 +9,13 @@ IISPublish*/
 .vscode/
 *.user
 *.suo
+
+
+db-script.sql
+AutoVerify_Publish.zip
+App_Data/
+
+
+
+AutoVerify_Publish.zip
+App_Data/

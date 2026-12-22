@@ -1,0 +1,67 @@
+@model IReadOnlyList<AutoVerifyMVC.Models.PaymentVerification>
+@{
+    ViewData["Title"] = "Payment verification review";
+    var recentDecisions = ViewBag.RecentDecisions as IReadOnlyList<AutoVerifyMVC.Models.PaymentVerification> ?? Array.Empty<AutoVerifyMVC.Models.PaymentVerification>();
+    var configuredMethodsCount = (ViewBag.ConfiguredMethodsCount as int?) ?? 0;
+}
+<main class="container py-5">
+    <h1 class="h2">Payment Verification Review</h1>
+    @if (configuredMethodsCount == 0)
+    {
+        <div class="alert alert-warning" role="status">
+            <strong>No payment methods enabled:</strong> Configure and enable at least one payment method in <a asp-action="Methods">Payment Methods</a> so customers can submit receipts.
+        </div>
+    }
+    @if (TempData["PaymentAdminMessage"] is string message) { <div class="alert alert-success" role="status">@message</div> }
+    @if (TempData["PaymentAdminError"] is string error) { <div class="alert alert-danger" role="alert">@error</div> }
+    @if (Model.Count == 0) { <p class="text-muted">No receipts are awaiting verification.</p> }
+    @foreach (var payment in Model)
+    {
+        var service = payment.CarInquiry is not null ? $"{payment.ServiceType} · {payment.CarInquiry.CarListing.Make} {payment.CarInquiry.CarListing.Model}" : $"Listing promotion · {payment.ListingPromotion!.CarListing.Make} {payment.ListingPromotion.CarListing.Model}";
+        <article class="card mb-4"><div class="card-body">
+            <h2 class="h5">@service</h2>
+            <dl class="row"><dt class="col-sm-3">Applicant</dt><dd class="col-sm-9">@payment.Applicant.FullName</dd><dt class="col-sm-3">Amount</dt><dd class="col-sm-9">PKR @payment.Amount.ToString("N0")</dd><dt class="col-sm-3">Method</dt><dd class="col-sm-9">@payment.PaymentMethodDisplayName</dd><dt class="col-sm-3">Reference</dt><dd class="col-sm-9">@payment.TransactionReference</dd><dt class="col-sm-3">Submitted</dt><dd class="col-sm-9">@AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(payment.SubmittedAtUtc).ToString("MMM d, yyyy h:mm tt")</dd></dl>
+            <a class="btn btn-sm btn-outline-primary mb-3" asp-action="Receipt" asp-route-id="@payment.Id" target="_blank" rel="noopener">Review uploaded receipt</a>
+            <div class="d-flex flex-wrap gap-3">
+                <form asp-action="Decide" method="post" class="d-flex flex-wrap align-items-end gap-2">
+                    @Html.AntiForgeryToken()<input type="hidden" name="PaymentVerificationId" value="@payment.Id" /><input type="hidden" name="Approve" value="true" />
+                    <button class="btn btn-success" type="submit">Approve Payment</button>
+                </form>
+                <form asp-action="Decide" method="post" class="d-flex flex-wrap align-items-end gap-2">
+                    @Html.AntiForgeryToken()<input type="hidden" name="PaymentVerificationId" value="@payment.Id" /><input type="hidden" name="Approve" value="false" />
+                    <div><label class="form-label" for="reject-@payment.Id">Rejection reason</label><input id="reject-@payment.Id" class="form-control" name="Reason" maxlength="500" required /></div><button class="btn btn-outline-danger" type="submit">Reject Payment</button>
+                </form>
+            </div>
+        </div></article>
+    }
+
+    <section class="mt-5" aria-labelledby="recent-decisions-heading">
+        <h2 id="recent-decisions-heading" class="h4 mb-3">Recent Approved &amp; Rejected Payments</h2>
+        @if (recentDecisions.Count == 0)
+        {
+            <p class="text-muted">No payment decisions recorded yet.</p>
+        }
+        else
+        {
+            <div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th scope="col">Service</th><th scope="col">Applicant</th><th scope="col">Amount</th><th scope="col">Method</th><th scope="col">Reference</th><th scope="col">Decision</th><th scope="col">Reviewed (PKT)</th><th scope="col">Receipt</th></tr></thead><tbody>
+                @foreach (var item in recentDecisions)
+                {
+                    var svc = item.CarInquiry is not null ? $"{item.ServiceType} · {item.CarInquiry.CarListing.Make} {item.CarInquiry.CarListing.Model}" : $"Listing promotion · {item.ListingPromotion!.CarListing.Make} {item.ListingPromotion.CarListing.Model}";
+                    <tr>
+                        <td>@svc</td>
+                        <td>@item.Applicant.FullName</td>
+                        <td>PKR @item.Amount.ToString("N0")</td>
+                        <td>@item.PaymentMethodDisplayName</td>
+                        <td>@item.TransactionReference</td>
+                        <td>
+                            <span class="badge @(item.Status == "Approved" ? "text-bg-success" : "text-bg-danger")">@item.Status</span>
+                            @if (!string.IsNullOrWhiteSpace(item.RejectionReason)) { <div class="small text-danger">@item.RejectionReason</div> }
+                        </td>
+                        <td>@AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(item.ReviewedAtUtc ?? item.SubmittedAtUtc).ToString("MMM d, yyyy h:mm tt")</td>
+                        <td><a class="btn btn-sm btn-outline-primary" asp-action="Receipt" asp-route-id="@item.Id" target="_blank" rel="noopener">Open</a></td>
+                    </tr>
+                }
+            </tbody></table></div>
+        }
+    </section>
+</main>

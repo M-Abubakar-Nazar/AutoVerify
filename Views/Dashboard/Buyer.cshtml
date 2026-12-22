@@ -12,6 +12,28 @@
     {
         <div class="alert alert-danger" role="alert">@buyerError</div>
     }
+    @if (TempData["RegistrationMessage"] is string registrationMessage) { <div class="alert alert-success" role="status">@registrationMessage</div> }
+    @if (TempData["AccountDeletionMessage"] is string deletionMessage) { <div class="alert alert-success" role="status">@deletionMessage</div> }
+    @if (TempData["AccountDeletionError"] is string deletionError) { <div class="alert alert-danger" role="alert">@deletionError</div> }
+    <section class="card border-danger-subtle mb-4" aria-labelledby="delete-account-heading">
+        <div class="card-body">
+            <h2 id="delete-account-heading" class="h5">Delete account</h2>
+            @if (ViewData["DeletionMigrationRequired"] is true)
+            {
+                <p class="mb-0">Account deletion requests are temporarily unavailable until the database migration is applied.</p>
+            }
+            else if (Model.LatestDeletionRequest?.Status == "Pending")
+            {
+                <p class="mb-0">Your request is awaiting administrator review. Reason: @Model.LatestDeletionRequest.Reason</p>
+            }
+            else
+            {
+                @if (Model.LatestDeletionRequest?.Status == "Rejected") { <p class="text-danger">Your previous request was declined. You may submit a new request with a reason.</p> }
+                <p class="text-muted">Account closure requires administrator approval. Approval disables sign-in and anonymizes your profile; transaction and audit records are retained.</p>
+                <form asp-action="RequestAccountDeletion" method="post" class="row g-2">@Html.AntiForgeryToken()<div class="col-md-9"><label class="form-label" for="buyer-delete-reason">Why do you want to delete your account?</label><textarea id="buyer-delete-reason" name="Reason" class="form-control" minlength="10" maxlength="1000" required></textarea></div><div class="col-md-3 d-flex align-items-end"><button class="btn btn-outline-danger" type="submit">Request account deletion</button></div></form>
+            }
+        </div>
+    </section>
     <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
         <div>
             <p class="text-uppercase small fw-bold text-primary mb-1">Buyer workspace</p>
@@ -36,7 +58,7 @@
     <section class="card shadow-sm mb-5" aria-labelledby="search-heading">
         <div class="card-body">
             <h2 id="search-heading" class="h5 mb-3">Search vehicles</h2>
-            <form id="buyer-search-form" class="row g-3">
+            <form id="buyer-search-form" data-ajax="true" class="row g-3">
                 <div class="col-lg-6">
                     <label class="form-label" for="search-term">Make or model</label>
                     <input id="search-term" name="searchTerm" class="form-control" placeholder="e.g. Toyota Corolla" />
@@ -48,11 +70,14 @@
                     </select>
                 </div>
                 <div class="col-sm-6 col-lg-3"><label class="form-label" for="buyer-location">Location</label><input id="buyer-location" name="Location" class="form-control" placeholder="City or area" /></div>
-                <div class="col-sm-6 col-lg-3"><label class="form-label" for="buyer-years">Year range</label><div class="input-group"><input id="buyer-years" name="MinimumYear" class="form-control" type="number" placeholder="From" min="1980" max="2035" /><input name="MaximumYear" class="form-control" type="number" placeholder="To" min="1980" max="2035" /></div></div>
-                <div class="col-sm-6 col-lg-3"><label class="form-label" for="buyer-engine">Engine CC range</label><div class="input-group"><input id="buyer-engine" name="MinimumEngineCc" class="form-control" type="number" placeholder="From" min="1" max="10000" /><input name="MaximumEngineCc" class="form-control" type="number" placeholder="To" min="1" max="10000" /></div></div>
+                <div class="col-sm-6 col-lg-3"><label class="form-label" for="buyer-years">Year range</label><div class="input-group"><input id="buyer-years" name="MinimumYear" class="form-control" type="number" placeholder="From" aria-label="Year from" min="1980" max="2035" /><input name="MaximumYear" class="form-control" type="number" placeholder="To" aria-label="Year to" min="1980" max="2035" /></div></div>
+                <div class="col-sm-6 col-lg-3"><label class="form-label" for="buyer-engine">Engine CC range</label><div class="input-group"><input id="buyer-engine" name="MinimumEngineCc" class="form-control" type="number" placeholder="From" aria-label="Engine CC from" min="1" max="10000" /><input name="MaximumEngineCc" class="form-control" type="number" placeholder="To" aria-label="Engine CC to" min="1" max="10000" /></div></div>
                 <div class="col-sm-6 col-lg-3"><label class="form-label" for="buyer-fuel">Powertrain</label><select id="buyer-fuel" name="FuelType" class="form-select"><option value="">Any</option><option>Petrol</option><option>Diesel</option><option>Hybrid</option><option value="EV">EV</option></select></div>
                 <div class="col-sm-6 col-lg-3"><label class="form-label" for="buyer-transmission">Transmission</label><select id="buyer-transmission" name="Transmission" class="form-select"><option value="">Any</option><option>Automatic</option><option>Manual</option></select></div>
                 <div class="col-sm-6 col-lg-3"><label class="form-label" for="buyer-import">Assembly status</label><select id="buyer-import" name="IsImported" class="form-select"><option value="">Any</option><option value="false">Local</option><option value="true">Imported</option></select></div>
+                <div class="col-sm-6 col-lg-3"><label class="form-label" for="buyer-body-type">Body type</label><select id="buyer-body-type" name="BodyType" class="form-select"><option value="">Any</option><option>Sedan</option><option>Hatchback</option><option>SUV</option><option>Crossover</option><option>Pickup</option><option>Van</option><option>Coupe</option><option>Wagon</option><option>Other</option></select></div>
+                <div class="col-sm-6 col-lg-3"><label class="form-label" for="buyer-4x4">Drivetrain</label><select id="buyer-4x4" name="IsFourWheelDrive" class="form-select"><option value="">Any</option><option value="true">4x4 / AWD only</option><option value="false">Standard only</option></select></div>
+                <div class="col-sm-6 col-lg-3"><label class="form-label" for="buyer-sort-by">Sort within priority</label><select id="buyer-sort-by" name="SortBy" class="form-select"><option value="newest">Newest first</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option><option value="year-desc">Model year: newest first</option><option value="mileage-asc">Mileage: lowest first</option></select></div>
                 <div class="col-lg-2 d-flex align-items-end">
                     <button class="btn btn-primary w-100" type="submit">Search</button>
                 </div>
@@ -83,7 +108,7 @@
                 <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-3">
                 @foreach (var car in Model.FavoriteCars)
                 {
-                    <div class="col" data-favorite-card="@car.Id"><article class="border rounded p-3 h-100"><h3 class="h6">@car.ModelYear @car.Make @car.Model @car.Trim</h3><p class="small text-muted">@car.Location · PKR @car.Price.ToString("N0")</p><a class="btn btn-sm btn-outline-primary" asp-controller="Home" asp-action="VehicleDetails" asp-route-id="@car.Id">Details</a><form asp-action="ToggleFavorite" method="post" class="js-favorite-form d-inline">@Html.AntiForgeryToken()<input type="hidden" name="listingId" value="@car.Id" /><button class="btn btn-sm btn-outline-warning" type="submit">Remove saved vehicle</button></form></article></div>
+                    <div class="col" data-favorite-card="@car.Id"><article class="border rounded p-3 h-100"><h3 class="h6">@car.ModelYear @car.Make @car.Model @car.Trim</h3><p class="small text-muted">@car.Location · PKR @car.Price.ToString("N0")</p><a class="btn btn-sm btn-outline-primary" asp-controller="Home" asp-action="VehicleDetails" asp-route-id="@car.Id">Details</a><form asp-action="ToggleFavorite" method="post" data-ajax="true" class="js-favorite-form d-inline">@Html.AntiForgeryToken()<input type="hidden" name="listingId" value="@car.Id" /><button class="btn btn-sm btn-outline-warning" type="submit">Remove saved vehicle</button></form></article></div>
                 }
                 </div>
             }
@@ -123,7 +148,8 @@
                 feedback.removeClass('text-danger text-success').text('Sending…');
                 $.post(requestUrl, form.serialize())
                     .done(result => {
-                        feedback.addClass('text-success').text(result.message);
+                        const nextSteps = result.nextSteps ? `<div class="mt-1">${result.nextSteps}</div>` : '';
+                        feedback.addClass('text-success').html(`<strong>Thank you! ${result.message}</strong>${nextSteps}`);
                         form[0].reset();
                         $('#buyer-total-request-count').text(Number($('#buyer-total-request-count').text()) + 1);
                         $('#buyer-pending-request-count').text(Number($('#buyer-pending-request-count').text()) + 1);

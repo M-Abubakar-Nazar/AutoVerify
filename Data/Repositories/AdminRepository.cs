@@ -6,6 +6,21 @@ namespace AutoVerifyMVC.Data.Repositories;
 
 public class AdminRepository(ApplicationDbContext dbContext) : IAdminRepository
 {
+    public async Task<AdminAccountCountsViewModel> GetAccountCountsAsync(CancellationToken cancellationToken = default)
+    {
+        var connection = dbContext.Database.GetDbConnection();
+        var command = new CommandDefinition("""
+            SELECT
+                (SELECT COUNT(*) FROM dbo.AspNetUsers) AS TotalUsers,
+                (SELECT COUNT(*) FROM dbo.AspNetUsers WHERE LockoutEnd IS NULL OR LockoutEnd <= SYSUTCDATETIME()) AS ActiveUsers,
+                (SELECT COUNT(DISTINCT ur.UserId) FROM dbo.AspNetUserRoles ur INNER JOIN dbo.AspNetRoles r ON r.Id=ur.RoleId INNER JOIN dbo.AspNetUsers u ON u.Id=ur.UserId WHERE r.NormalizedName=N'BUYER' AND (u.LockoutEnd IS NULL OR u.LockoutEnd <= SYSUTCDATETIME())) AS BuyerCount,
+                (SELECT COUNT(DISTINCT ur.UserId) FROM dbo.AspNetUserRoles ur INNER JOIN dbo.AspNetRoles r ON r.Id=ur.RoleId INNER JOIN dbo.AspNetUsers u ON u.Id=ur.UserId WHERE r.NormalizedName=N'SELLER' AND (u.LockoutEnd IS NULL OR u.LockoutEnd <= SYSUTCDATETIME())) AS SellerCount,
+                (SELECT COUNT(DISTINCT ur.UserId) FROM dbo.AspNetUserRoles ur INNER JOIN dbo.AspNetRoles r ON r.Id=ur.RoleId INNER JOIN dbo.AspNetUsers u ON u.Id=ur.UserId WHERE r.NormalizedName=N'INSPECTOR' AND (u.LockoutEnd IS NULL OR u.LockoutEnd <= SYSUTCDATETIME())) AS InspectorCount,
+                (SELECT COUNT(DISTINCT ur.UserId) FROM dbo.AspNetUserRoles ur INNER JOIN dbo.AspNetRoles r ON r.Id=ur.RoleId INNER JOIN dbo.AspNetUsers u ON u.Id=ur.UserId WHERE r.NormalizedName=N'ADMINISTRATOR' AND (u.LockoutEnd IS NULL OR u.LockoutEnd <= SYSUTCDATETIME())) AS AdministratorCount;
+            """, cancellationToken: cancellationToken);
+        return await connection.QuerySingleAsync<AdminAccountCountsViewModel>(command);
+    }
+
     public async Task<IReadOnlyList<AdminUserRowViewModel>> GetUsersAsync(
         string? userSearch = null, CancellationToken cancellationToken = default)
     {
@@ -37,10 +52,11 @@ public class AdminRepository(ApplicationDbContext dbContext) : IAdminRepository
         var command = new CommandDefinition("""
             SELECT
                 (SELECT COUNT(*) FROM dbo.AspNetUsers) AS TotalUsers,
-                (SELECT COUNT(DISTINCT ur.UserId) FROM dbo.AspNetUserRoles ur INNER JOIN dbo.AspNetRoles r ON r.Id=ur.RoleId WHERE r.NormalizedName=N'BUYER') AS BuyerCount,
-                (SELECT COUNT(DISTINCT ur.UserId) FROM dbo.AspNetUserRoles ur INNER JOIN dbo.AspNetRoles r ON r.Id=ur.RoleId WHERE r.NormalizedName=N'SELLER') AS SellerCount,
-                (SELECT COUNT(DISTINCT ur.UserId) FROM dbo.AspNetUserRoles ur INNER JOIN dbo.AspNetRoles r ON r.Id=ur.RoleId WHERE r.NormalizedName=N'INSPECTOR') AS InspectorCount,
-                (SELECT COUNT(DISTINCT ur.UserId) FROM dbo.AspNetUserRoles ur INNER JOIN dbo.AspNetRoles r ON r.Id=ur.RoleId WHERE r.NormalizedName=N'ADMINISTRATOR') AS AdministratorCount,
+                (SELECT COUNT(*) FROM dbo.AspNetUsers WHERE LockoutEnd IS NULL OR LockoutEnd <= SYSUTCDATETIME()) AS ActiveUsers,
+                (SELECT COUNT(DISTINCT ur.UserId) FROM dbo.AspNetUserRoles ur INNER JOIN dbo.AspNetRoles r ON r.Id=ur.RoleId INNER JOIN dbo.AspNetUsers u ON u.Id=ur.UserId WHERE r.NormalizedName=N'BUYER' AND (u.LockoutEnd IS NULL OR u.LockoutEnd <= SYSUTCDATETIME())) AS BuyerCount,
+                (SELECT COUNT(DISTINCT ur.UserId) FROM dbo.AspNetUserRoles ur INNER JOIN dbo.AspNetRoles r ON r.Id=ur.RoleId INNER JOIN dbo.AspNetUsers u ON u.Id=ur.UserId WHERE r.NormalizedName=N'SELLER' AND (u.LockoutEnd IS NULL OR u.LockoutEnd <= SYSUTCDATETIME())) AS SellerCount,
+                (SELECT COUNT(DISTINCT ur.UserId) FROM dbo.AspNetUserRoles ur INNER JOIN dbo.AspNetRoles r ON r.Id=ur.RoleId INNER JOIN dbo.AspNetUsers u ON u.Id=ur.UserId WHERE r.NormalizedName=N'INSPECTOR' AND (u.LockoutEnd IS NULL OR u.LockoutEnd <= SYSUTCDATETIME())) AS InspectorCount,
+                (SELECT COUNT(DISTINCT ur.UserId) FROM dbo.AspNetUserRoles ur INNER JOIN dbo.AspNetRoles r ON r.Id=ur.RoleId INNER JOIN dbo.AspNetUsers u ON u.Id=ur.UserId WHERE r.NormalizedName=N'ADMINISTRATOR' AND (u.LockoutEnd IS NULL OR u.LockoutEnd <= SYSUTCDATETIME())) AS AdministratorCount,
                 (SELECT COUNT(*) FROM dbo.CarListings) AS TotalListings,
                 (SELECT COUNT(*) FROM dbo.CarListings WHERE Status=N'Available') AS AvailableListings,
                 (SELECT COUNT(*) FROM dbo.CarInquiries) AS TotalInquiries,
@@ -61,19 +77,28 @@ public class AdminRepository(ApplicationDbContext dbContext) : IAdminRepository
             WHERE (@UserSearch IS NULL OR u.FullName LIKE N'%' + @UserSearch + N'%' OR u.Email LIKE N'%' + @UserSearch + N'%')
             ORDER BY u.FullName, u.Email;
 
-            SELECT TOP (30) i.Id,
+            SELECT TOP (100) i.Id,
                 CONCAT(c.ModelYear, N' ', c.Make, N' ', c.Model, N' ', c.Trim) AS VehicleName,
                 COALESCE(b.FullName, b.Email, N'Buyer') AS BuyerName,
                 COALESCE(s.FullName, s.Email, N'Platform inventory') AS SellerName,
                 COALESCE(inspector.FullName, N'Unassigned') AS InspectorName,
                 i.Status, i.CreatedAtUtc, i.RequestType, i.InspectionFee, i.CompanyConcession,
-                payment.Status AS PaymentStatus, i.PreferredDate1AtUtc, i.PreferredDate2AtUtc
+                payment.Status AS PaymentStatus,
+                latestPv.Status AS PaymentVerificationStatus,
+                latestPv.RejectionReason AS PaymentRejectionReason,
+                i.PreferredDate1AtUtc, i.PreferredDate2AtUtc
             FROM dbo.CarInquiries AS i
             INNER JOIN dbo.CarListings AS c ON c.Id = i.CarListingId
             INNER JOIN dbo.AspNetUsers AS b ON b.Id = i.BuyerId
             LEFT JOIN dbo.AspNetUsers AS s ON s.Id = c.SellerId
             LEFT JOIN dbo.AspNetUsers AS inspector ON inspector.Id = i.InspectorId
             LEFT JOIN dbo.InspectionPayments AS payment ON payment.CarInquiryId = i.Id
+            OUTER APPLY (
+                SELECT TOP (1) pv.Status, pv.RejectionReason
+                FROM dbo.PaymentVerifications AS pv
+                WHERE pv.CarInquiryId = i.Id
+                ORDER BY pv.SubmittedAtUtc DESC, pv.Id DESC
+            ) AS latestPv
             ORDER BY i.CreatedAtUtc DESC;
 
             SELECT TOP (15) c.Id,
@@ -87,7 +112,7 @@ public class AdminRepository(ApplicationDbContext dbContext) : IAdminRepository
             SELECT TOP (100) p.Id,
                    CONCAT(c.ModelYear, N' ', c.Make, N' ', c.Model, N' ', c.Trim) AS VehicleName,
                    COALESCE(s.FullName, s.Email, N'Seller') AS SellerName,
-                   p.Fee, p.EndsAtUtc, COALESCE(payment.Status, N'Unknown') AS PaymentStatus
+                   p.Fee, p.EndsAtUtc, p.ReminderSentAtUtc, COALESCE(payment.Status, N'Unknown') AS PaymentStatus
             FROM dbo.ListingPromotions AS p
             INNER JOIN dbo.CarListings AS c ON c.Id = p.CarListingId
             LEFT JOIN dbo.AspNetUsers AS s ON s.Id = p.SellerId
@@ -145,28 +170,50 @@ public class AdminRepository(ApplicationDbContext dbContext) : IAdminRepository
         if (cancelled)
         {
             if (inquiry.Status is "Completed" or "Cancelled" or "In Progress" or "ReportSubmitted" || string.IsNullOrWhiteSpace(reason)) return false;
+            var now = DateTime.UtcNow;
+            var trimmedReason = reason.Trim();
             var payment = await dbContext.InspectionPayments.FirstOrDefaultAsync(item => item.CarInquiryId == inquiryId && item.Status == "Successful", cancellationToken);
             if (payment is not null)
             {
                 payment.Status = "Refunded";
                 inquiry.RefundAmount = payment.Amount;
                 inquiry.RefundStatus = "Refunded";
-                inquiry.RefundReason = reason.Trim();
-                inquiry.RefundedAtUtc = DateTime.UtcNow;
-                dbContext.InspectionRefunds.Add(new InspectionRefund { CarInquiryId = inquiry.Id, Amount = payment.Amount, Status = "Refunded", Reason = reason.Trim(), RequestedById = actorId, ProcessedById = actorId, CreatedAtUtc = DateTime.UtcNow, ProcessedAtUtc = DateTime.UtcNow });
+                inquiry.RefundReason = trimmedReason;
+                inquiry.RefundedAtUtc = now;
+                dbContext.InspectionRefunds.Add(new InspectionRefund { CarInquiryId = inquiry.Id, Amount = payment.Amount, Status = "Refunded", Reason = trimmedReason, RequestedById = actorId, ProcessedById = actorId, CreatedAtUtc = now, ProcessedAtUtc = now });
             }
             inquiry.Status = "Cancelled";
             var openReschedules = await dbContext.InspectionReschedules.Where(item => item.CarInquiryId == inquiryId
                 && (item.Status == "PendingSellerConfirmation" || item.Status == "AwaitingAdminConfirmation")).ToListAsync(cancellationToken);
             foreach (var reschedule in openReschedules) reschedule.Status = "CancelledByAdmin";
+            var pendingVerifications = await dbContext.PaymentVerifications.Where(item => item.CarInquiryId == inquiryId
+                && item.Status == "AwaitingVerification").ToListAsync(cancellationToken);
+            var cancelNote = $"Inspection request cancelled by administrator: {trimmedReason}";
+            if (cancelNote.Length > 500) cancelNote = cancelNote[..500];
+            foreach (var verification in pendingVerifications)
+            {
+                verification.Status = "Cancelled";
+                verification.ReviewedById = actorId;
+                verification.ReviewedAtUtc = now;
+                verification.RejectionReason = cancelNote;
+                verification.Decisions.Add(new PaymentVerificationDecision
+                {
+                    AdministratorId = actorId,
+                    Decision = "Cancelled",
+                    ReviewedAtUtc = now,
+                    Reason = cancelNote
+                });
+            }
             inquiry.CancellationActorId = actorId;
-            inquiry.CancellationReason = reason.Trim();
+            inquiry.CancellationReason = trimmedReason;
             inquiry.InspectorId = null;
         }
         else
         {
             if (inquiry.Status != "Cancelled" || inquiry.RefundStatus == "Refunded") return false;
-            inquiry.Status = "Pending";
+            var reopenedStatus = DetermineReopenedStatus(inquiry, DateTime.UtcNow);
+            if (reopenedStatus is null) return false;
+            inquiry.Status = reopenedStatus;
             inquiry.CancellationActorId = null;
             inquiry.CancellationReason = null;
         }
@@ -225,5 +272,37 @@ public class AdminRepository(ApplicationDbContext dbContext) : IAdminRepository
             return true;
         }
         catch (DbUpdateConcurrencyException) { return false; }
+    }
+
+    internal static string? DetermineReopenedStatus(CarInquiry inquiry, DateTime nowUtc)
+    {
+        if (inquiry.RequestType == "Buyer")
+        {
+            if (inquiry.SellerDecision == "Approved")
+            {
+                return inquiry.PaidAtUtc is not null && inquiry.InspectorId is not null && inquiry.AppointmentAtUtc > nowUtc
+                    ? "Scheduled"
+                    : "AwaitingInspectorAssignment";
+            }
+
+            if (string.IsNullOrWhiteSpace(inquiry.SellerDecision))
+            {
+                return inquiry.SellerDecisionDueAtUtc > nowUtc
+                    ? "AwaitingSellerDecision"
+                    : null;
+            }
+
+            return null;
+        }
+
+        if (inquiry.RequestType == "Seller")
+        {
+            return inquiry.PaidAtUtc is not null
+                ? "AwaitingInspectorAssignment"
+                : "AwaitingSellerPayment";
+        }
+
+        // Preserve legacy rows created before Buyer/Seller RequestType existed.
+        return "Pending";
     }
 }

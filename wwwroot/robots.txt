@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /Account/
+Disallow: /Dashboard/
+Disallow: /Payments/
+Disallow: /InspectionReports/
+Disallow: /Notifications/
+Disallow: /hubs/

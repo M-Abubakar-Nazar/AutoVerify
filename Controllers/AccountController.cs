@@ -30,9 +30,11 @@ public sealed class AccountController(
     public async Task<IActionResult> Login(LoginViewModel model, CancellationToken cancellationToken)
     {
         if (!ModelState.IsValid) return View(model);
-        var result = await signInManager.PasswordSignInAsync(model.Email.Trim(), model.Password,
-            model.RememberMe, lockoutOnFailure: true);
         var user = await userManager.FindByEmailAsync(model.Email.Trim());
+        var result = user is null
+            ? Microsoft.AspNetCore.Identity.SignInResult.Failed
+            : await signInManager.PasswordSignInAsync(user.UserName ?? user.Email!, model.Password,
+                model.RememberMe, lockoutOnFailure: true);
         if (result.Succeeded)
         {
             await audit.RecordAsync("Login", "Succeeded", user?.Id, "ApplicationUser", user?.Id,
@@ -46,7 +48,7 @@ public sealed class AccountController(
         var locked = result.IsLockedOut;
         await audit.RecordAsync(locked ? "AccountLockout" : "Login", locked ? "LockedOut" : "Failed",
             user?.Id, "ApplicationUser", user?.Id, clientAddress: ClientAddress(), cancellationToken: cancellationToken);
-        ModelState.AddModelError(string.Empty, "Invalid email or password. If your account is new, confirm your email first.");
+        ModelState.AddModelError(string.Empty, "Invalid email or password. Check that you are using the email address registered on this account.");
         return View(model);
     }
 
@@ -167,7 +169,7 @@ public sealed class AccountController(
             Email = normalizedEmail,
             FullName = model.FullName.Trim(),
             PhoneNumber = model.Role == "Seller" ? model.PhoneNumber?.Trim() : null,
-            EmailConfirmed = false
+            EmailConfirmed = true
         };
         var result = await userManager.CreateAsync(user, model.Password);
         if (!result.Succeeded)
@@ -192,14 +194,11 @@ public sealed class AccountController(
             return View(model);
         }
 
-        await audit.RecordAsync("Registration", "AwaitingEmailConfirmation", user.Id, "ApplicationUser", user.Id,
+        await audit.RecordAsync("Registration", "CreatedWithoutEmailConfirmation", user.Id, "ApplicationUser", user.Id,
             clientAddress: ClientAddress(), cancellationToken: cancellationToken);
-        var delivered = await SendConfirmationAsync(user, cancellationToken);
-        return View("RegistrationNotice", new RegistrationNoticeViewModel
-        {
-            Email = user.Email!,
-            EmailDelivered = delivered
-        });
+        await signInManager.SignInAsync(user, isPersistent: false);
+        TempData["RegistrationMessage"] = "Your account is ready. You are now signed in.";
+        return RedirectToAction("Index", "Dashboard");
     }
 
     [HttpGet]
@@ -342,14 +341,22 @@ public sealed class AccountController(
         }
         await userManager.UpdateSecurityStampAsync(user);
         await signInManager.RefreshSignInAsync(user);
+        if (HttpContext.Features.Get<Microsoft.AspNetCore.Http.Features.ISessionFeature>()?.Session is ISession session)
+        {
+            session.SetString("PreferredWorkspace", "Seller");
+        }
         await audit.RecordAsync("SellerCapabilityActivated", "Succeeded", user.Id, "ApplicationUser", user.Id);
         return RedirectToAction("Seller", "Dashboard");
     }
+
+    [HttpGet, AllowAnonymous]
+    public IActionResult AccessDenied() => StatusCode(StatusCodes.Status403Forbidden);
 
     [HttpPost, ValidateAntiForgeryToken, Authorize]
     public async Task<IActionResult> Logout()
     {
         await signInManager.SignOutAsync();
+        HttpContext.Session.Clear();
         return RedirectToAction("Index", "Home");
     }
 
@@ -388,3 +395,7 @@ public sealed class AccountController(
     private static string FormatKey(string key) => string.Join(" ", Enumerable.Range(0, (key.Length + 3) / 4)
         .Select(index => key.Substring(index * 4, Math.Min(4, key.Length - index * 4))));
 }
+
+
+
+

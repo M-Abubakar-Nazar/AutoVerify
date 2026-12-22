@@ -11,7 +11,7 @@ public static class CarDataSeeder
         @"^\s*(?<value>\d+(?:\.\d+)?)\s*(?<unit>cc|l)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-    private static readonly CarListing[] DemoCars =
+    internal static readonly CarListing[] DemoCars =
     [
         new()
         {
@@ -32,6 +32,7 @@ public static class CarDataSeeder
         new()
         {
             SeedKey = "demo-sportage-2021", Make = "Kia", Model = "Sportage", Trim = "AWD 2.0",
+            IsFourWheelDrive = true,
             ModelYear = 2021, Price = 7_350_000m, MileageKm = 44_000, Engine = "2.0L four-cylinder",
             Transmission = "6-speed automatic", FuelType = "Petrol",
             Description = "Comfortable all-wheel-drive crossover with panoramic roof, traction control and documented routine servicing.",
@@ -48,6 +49,7 @@ public static class CarDataSeeder
         new()
         {
             SeedKey = "demo-land-cruiser-2020", Make = "Toyota", Model = "Land Cruiser Prado", Trim = "TX 2.7",
+            IsImported = true, IsFourWheelDrive = true,
             ModelYear = 2020, Price = 39_500_000m, MileageKm = 68_000, Engine = "2.7L four-cylinder",
             Transmission = "6-speed automatic", FuelType = "Petrol",
             Description = "Spacious Prado with selectable four-wheel drive, hill-start assistance, leather seating and complete import documentation.",
@@ -90,6 +92,17 @@ public static class CarDataSeeder
         }
 
         await dbContext.SaveChangesAsync();
+
+        // Keep these known demo records aligned even when they were seeded by an older app version.
+        await dbContext.CarListings
+            .Where(car => car.IsSeedData && car.SeedKey == "demo-sportage-2021" && !car.IsFourWheelDrive)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(car => car.IsFourWheelDrive, true));
+        await dbContext.CarListings
+            .Where(car => car.IsSeedData && car.SeedKey == "demo-land-cruiser-2020"
+                && (!car.IsImported || !car.IsFourWheelDrive))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(car => car.IsImported, true)
+                .SetProperty(car => car.IsFourWheelDrive, true));
 
         var listingsMissingCapacity = await dbContext.CarListings
             .Where(car => car.EngineCapacityCc == null)

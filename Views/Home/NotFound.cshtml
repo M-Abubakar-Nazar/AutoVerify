@@ -1,0 +1,18 @@
+@{
+    ViewData["Title"] = "Page Not Found";
+    ViewData["Description"] = "The page you requested could not be found on AutoVerify.";
+}
+
+<main class="container py-5">
+    <div class="soft-card p-4 p-md-5 mx-auto text-center" style="max-width: 640px;">
+        <div class="feature-icon fs-1 mb-2">404</div>
+        <h1 class="h2 fw-bold mb-3">Page not found</h1>
+        <p class="muted mb-4">
+            The vehicle listing or page you are looking for may have been moved, removed, or the address may be incorrect.
+        </p>
+        <div class="d-flex flex-wrap justify-content-center gap-2">
+            <a class="btn btn-primary px-4" asp-controller="Home" asp-action="Index">Go to homepage</a>
+            <a class="btn btn-outline-primary px-4" href="/#featured-cars">Browse vehicles</a>
+        </div>
+    </div>
+</main>

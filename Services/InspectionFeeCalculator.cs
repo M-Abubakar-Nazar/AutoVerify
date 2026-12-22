@@ -2,10 +2,17 @@ using AutoVerifyMVC.Models;
 
 namespace AutoVerifyMVC.Services;
 
-public sealed record InspectionFeeQuote(decimal Fee, string Category);
+public sealed record InspectionFeeQuote(decimal Fee, string Category)
+{
+    public decimal SellerPayment => InspectionFeeCalculator.CalculateSellerPayment(Fee);
+    public decimal CompanyConcession => InspectionFeeCalculator.CalculateCompanyConcession(Fee);
+}
 
 public static class InspectionFeeCalculator
 {
+    public const decimal SellerPaymentRate = 0.85m;
+    public const decimal CompanyConcessionRate = 0.15m;
+
     private static readonly HashSet<string> GermanMakes = new(StringComparer.OrdinalIgnoreCase)
     {
         "Mercedes", "BMW", "Audi", "Porsche", "Volkswagen"
@@ -40,4 +47,10 @@ public static class InspectionFeeCalculator
             ? new InspectionFeeQuote(5_000m, "Normal vehicle up to 2,000 CC")
             : new InspectionFeeQuote(6_000m, "Normal vehicle above 2,000 CC");
     }
+
+    public static decimal CalculateSellerPayment(decimal fullFee) =>
+        decimal.Round(fullFee * SellerPaymentRate, 2, MidpointRounding.AwayFromZero);
+
+    public static decimal CalculateCompanyConcession(decimal fullFee) =>
+        decimal.Round(fullFee * CompanyConcessionRate, 2, MidpointRounding.AwayFromZero);
 }

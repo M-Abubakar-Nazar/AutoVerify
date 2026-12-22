@@ -1,0 +1,34 @@
+@model IReadOnlyList<AutoVerifyMVC.Models.PaymentVerification>
+@{
+    ViewData["Title"] = "Payment Verification Status";
+    ViewData["Description"] = "Track your submitted payment receipts and verification status on AutoVerify.";
+}
+<main class="container py-5">
+    <h1 class="h2 mb-3">Payment Verification Status</h1>
+    @if (TempData["PaymentMessage"] is string message)
+    {
+        <div class="alert alert-success" role="status">
+            <strong>Thank you! @message</strong>
+            <div class="small mt-1">
+                <strong>Next steps:</strong> An administrator will review your transaction reference and uploaded receipt. You will receive an in-app notification once verified, and the updated decision will appear in the table below.
+            </div>
+        </div>
+    }
+    @if (Model.Count == 0)
+    {
+        <p class="text-muted">No payment receipts have been submitted.</p>
+    }
+    else
+    {
+        <div class="table-responsive"><table class="table align-middle"><thead><tr><th scope="col">Service</th><th scope="col">Amount</th><th scope="col">Method</th><th scope="col">Reference</th><th scope="col">Receipt</th><th scope="col">Status</th><th scope="col">Submitted</th><th scope="col">Decision history</th></tr></thead><tbody>
+        @foreach (var payment in Model)
+        {
+            var service = payment.CarInquiry is not null ? $"{payment.ServiceType} · {payment.CarInquiry.CarListing.Make} {payment.CarInquiry.CarListing.Model}" : "Listing promotion";
+            <tr><td>@service</td><td>PKR @payment.Amount.ToString("N0")</td><td>@payment.PaymentMethodDisplayName</td><td>@payment.TransactionReference</td><td><a class="btn btn-sm btn-outline-primary" asp-action="Receipt" asp-route-id="@payment.Id" aria-label="Download receipt for @service">Download</a></td><td><strong>@payment.StatusLabel</strong>@if (!string.IsNullOrWhiteSpace(payment.RejectionReason)) { <div class="small text-danger">@payment.RejectionReason</div> }</td><td>@AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(payment.SubmittedAtUtc).ToString("MMM d, yyyy h:mm tt")</td><td>
+                @if (payment.Decisions.Count == 0) { <span class="text-muted">No decision yet</span> }
+                else { <ul class="list-unstyled mb-0">@foreach (var decision in payment.Decisions.OrderBy(item => item.ReviewedAtUtc)) { <li class="mb-2"><strong>@decision.Decision</strong> by @decision.Administrator.FullName<br /><span class="small text-muted">@AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(decision.ReviewedAtUtc).ToString("MMM d, yyyy h:mm tt")</span>@if (!string.IsNullOrWhiteSpace(decision.Reason)) { <div class="small text-danger">@decision.Reason</div> }</li> }</ul> }
+            </td></tr>
+        }
+        </tbody></table></div>
+    }
+</main>

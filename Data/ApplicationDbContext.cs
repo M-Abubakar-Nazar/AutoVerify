@@ -25,6 +25,10 @@ namespace AutoVerifyMVC.Data
         public DbSet<InspectionReschedule> InspectionReschedules => Set<InspectionReschedule>();
         public DbSet<CarListingImage> CarListingImages => Set<CarListingImage>();
         public DbSet<SecurityAuditEvent> SecurityAuditEvents => Set<SecurityAuditEvent>();
+        public DbSet<AccountDeletionRequest> AccountDeletionRequests => Set<AccountDeletionRequest>();
+        public DbSet<PaymentMethodConfiguration> PaymentMethodConfigurations => Set<PaymentMethodConfiguration>();
+        public DbSet<PaymentVerification> PaymentVerifications => Set<PaymentVerification>();
+        public DbSet<PaymentVerificationDecision> PaymentVerificationDecisions => Set<PaymentVerificationDecision>();
 
         public ApplicationDbContext(
             DbContextOptions<ApplicationDbContext> options)
@@ -38,6 +42,44 @@ namespace AutoVerifyMVC.Data
 
             builder.Entity<ApplicationUser>().HasIndex(user => user.NormalizedEmail)
                 .IsUnique().HasDatabaseName("EmailIndex").HasFilter("[NormalizedEmail] IS NOT NULL");
+
+            builder.Entity<AccountDeletionRequest>(entity =>
+            {
+                entity.HasIndex(item => new { item.Status, item.CreatedAtUtc });
+                entity.HasOne(item => item.User).WithMany().HasForeignKey(item => item.UserId)
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            builder.Entity<PaymentMethodConfiguration>(entity =>
+            {
+                entity.HasKey(item => item.Code);
+                entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(item => item.UpdatedById).OnDelete(DeleteBehavior.Restrict);
+            });
+
+            builder.Entity<PaymentVerification>(entity =>
+            {
+                entity.Property(item => item.RowVersion).IsRowVersion();
+                entity.Property(item => item.Amount).HasPrecision(18, 2);
+                entity.HasIndex(item => new { item.ApplicantId, item.SubmittedAtUtc });
+                entity.HasIndex(item => new { item.Status, item.SubmittedAtUtc });
+                entity.HasIndex(item => new { item.CarInquiryId, item.Status });
+                entity.HasIndex(item => new { item.ListingPromotionId, item.Status });
+                entity.HasIndex(item => item.CarInquiryId).IsUnique()
+                    .HasFilter("[CarInquiryId] IS NOT NULL AND [Status] = 'AwaitingVerification'");
+                entity.HasIndex(item => item.ListingPromotionId).IsUnique()
+                    .HasFilter("[ListingPromotionId] IS NOT NULL AND [Status] = 'AwaitingVerification'");
+                entity.HasOne(item => item.Applicant).WithMany().HasForeignKey(item => item.ApplicantId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(item => item.CarInquiry).WithMany().HasForeignKey(item => item.CarInquiryId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(item => item.ListingPromotion).WithMany().HasForeignKey(item => item.ListingPromotionId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(item => item.ReviewedById).OnDelete(DeleteBehavior.Restrict);
+            });
+
+            builder.Entity<PaymentVerificationDecision>(entity =>
+            {
+                entity.HasIndex(item => new { item.PaymentVerificationId, item.ReviewedAtUtc });
+                entity.HasOne(item => item.PaymentVerification).WithMany(item => item.Decisions).HasForeignKey(item => item.PaymentVerificationId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(item => item.Administrator).WithMany().HasForeignKey(item => item.AdministratorId).OnDelete(DeleteBehavior.Restrict);
+            });
 
             builder.Entity<CarListing>(entity =>
             {
@@ -101,6 +143,7 @@ namespace AutoVerifyMVC.Data
             builder.Entity<PromotionPayment>(entity =>
             {
                 entity.Property(item => item.Amount).HasPrecision(18, 2);
+                entity.HasIndex(item => item.ListingPromotionId).IsUnique();
                 entity.HasOne(item => item.ListingPromotion)
                     .WithMany()
                     .HasForeignKey(item => item.ListingPromotionId)

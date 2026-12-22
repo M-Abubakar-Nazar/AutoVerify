@@ -51,6 +51,24 @@ else
                         {
                             <div class="small text-muted">Company concession: PKR @inquiry.CompanyConcession.ToString("N0")</div>
                         }
+                        @if (inquiry.RequestType == "Seller" && inquiry.Status == "AwaitingSellerPayment")
+                        {
+                            @if (inquiry.PaymentVerificationStatus == "AwaitingVerification")
+                            {
+                                <div class="mt-2">
+                                    <span class="badge text-bg-info">Awaiting Verification</span>
+                                    <a class="btn btn-sm btn-outline-primary ms-1" asp-controller="Payments" asp-action="History">Payment status</a>
+                                </div>
+                            }
+                            else
+                            {
+                                @if (inquiry.PaymentVerificationStatus == "Rejected")
+                                {
+                                    <div class="small text-danger mt-1">Payment rejected: @inquiry.PaymentRejectionReason</div>
+                                }
+                                <a class="btn btn-sm btn-primary mt-2" asp-controller="Payments" asp-action="SubmitInspection" asp-route-inquiryId="@inquiry.Id">@(inquiry.PaymentVerificationStatus == "Rejected" ? "Resubmit Payment Receipt" : "Payment Details") · PKR @inquiry.SellerPayment.ToString("N0")</a>
+                            }
+                        }
                         @if (inquiry.RequestType == "Seller" && inquiry.Status is "AwaitingInspectorAssignment" or "Scheduled")
                         {
                             <form asp-controller="Dashboard" asp-action="CancelSellerInspection" method="post" class="mt-2">

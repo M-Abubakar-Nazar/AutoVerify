@@ -1,0 +1,69 @@
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+@{
+    ViewData["Title"] = "Terms & Conditions";
+    ViewData["Description"] = "Read the terms governing vehicle listings, independent inspections, manual payment verification, and optional managed-sale services on AutoVerify.";
+    var supportEmail = Configuration["SiteContact:SupportEmail"];
+}
+
+<main class="container py-5" style="max-width: 860px;">
+    <p class="text-uppercase small fw-bold text-primary mb-1">Legal &amp; terms</p>
+    <h1 class="h2 fw-bold mb-2">Terms &amp; Conditions</h1>
+    <p class="text-muted small mb-4">Last updated: December 20, 2026</p>
+
+    <div class="alert alert-warning" role="note">
+        <strong>Owner Review Required:</strong> Legal entity registration details, governing law, and dispute-resolution venue must be confirmed by the platform owner before public launch.
+    </div>
+
+    <section class="mb-4">
+        <h2 class="h5 fw-bold">1. Platform role</h2>
+        <p>
+            AutoVerify is a used-vehicle marketplace and inspection-coordination platform. Unless explicitly agreed under a separate written Sell It For Me mandate, AutoVerify is not a party to vehicle purchase agreements between buyers and sellers and does not take title to listed vehicles.
+        </p>
+    </section>
+
+    <section class="mb-4">
+        <h2 class="h5 fw-bold">2. Vehicle listings &amp; seller responsibilities</h2>
+        <p>
+            Sellers are responsible for the accuracy of vehicle details, mileage, pricing, import/assembly declarations, engine capacity, and uploaded photographs. Listings that violate platform rules or contain misleading information may be removed by an Administrator.
+        </p>
+    </section>
+
+    <section class="mb-4">
+        <h2 class="h5 fw-bold">3. Independent inspection reports</h2>
+        <p>
+            Published inspection reports record the inspector's observed condition of the vehicle on the inspection date. An inspection report is not a warranty, guarantee of future mechanical performance, or proof of accident-free history, genuine odometer mileage, ownership, or registration authenticity.
+        </p>
+    </section>
+
+    <section class="mb-4">
+        <h2 class="h5 fw-bold">4. Manual payment verification</h2>
+        <p>
+            Inspection and listing-promotion fees are submitted via the payment methods enabled in the platform. Submitting a transaction reference and receipt initiates an Administrator verification review; services proceed only after payment verification is approved.
+        </p>
+    </section>
+
+    <section class="mb-4">
+        <h2 class="h5 fw-bold">5. Optional Sell It For Me service</h2>
+        <p>
+            Sellers may optionally request managed-sale marketing for eligible vehicles. Participation requires reviewing and accepting the bilingual Sell It For Me agreement presented in the Seller Dashboard and does not guarantee a sale.
+        </p>
+    </section>
+
+    <section class="mb-4">
+        <h2 class="h5 fw-bold">6. Account suspension &amp; termination</h2>
+        <p>
+            AutoVerify may suspend or restrict accounts involved in fraudulent receipts, abusive behavior, or policy violations. Users may also request account deletion through their dashboard.
+        </p>
+    </section>
+
+    <section class="mb-4">
+        <h2 class="h5 fw-bold">7. Governing law &amp; contact</h2>
+        <p class="text-muted">
+            <em>[Owner Review Required: Specify governing law and jurisdiction.]</em>
+        </p>
+        @if (!string.IsNullOrWhiteSpace(supportEmail))
+        {
+            <p class="mb-0">Questions regarding these terms may be sent to <a href="mailto:@supportEmail">@supportEmail</a>.</p>
+        }
+    </section>
+</main>

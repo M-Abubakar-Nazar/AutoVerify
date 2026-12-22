@@ -7,6 +7,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="AutoVerifyMVC.Tests" />
+    <Compile Remove="AutoVerifyMVC.Tests/**/*.cs" />
+    <Content Remove="AutoVerifyMVC.Tests/**" />
+    <None Remove="AutoVerifyMVC.Tests/**" />
     <PackageReference Include="Dapper" Version="2.1.100" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.0">

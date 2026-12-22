@@ -56,9 +56,10 @@ public class HomeController : Controller
     {
         var vehicle = await _dbContext.CarListings.AsNoTracking()
             .Include(item => item.Images)
-            .FirstOrDefaultAsync(item => item.Id == id && item.Status == "Available", cancellationToken);
+            .FirstOrDefaultAsync(item => item.Id == id && item.Status != "Removed", cancellationToken);
         if (vehicle is null) return NotFound();
 
+        var isAvailable = vehicle.Status == "Available";
         var canViewReports = User.Identity?.IsAuthenticated == true;
         var reports = canViewReports
             ? await _dbContext.InspectionReports.AsNoTracking()
@@ -72,7 +73,36 @@ public class HomeController : Controller
                 .Where(item => item.CarListingId == id && item.Status == "Completed" && !item.Reports.Any())
                 .Include(item => item.Inspector).OrderByDescending(item => item.CompletedAtUtc).ToListAsync(cancellationToken)
             : [];
-        return View(new VehicleDetailsViewModel { Vehicle = vehicle, ListingImages = vehicle.Images.OrderBy(image => image.CreatedAtUtc).ToList(), PublishedReports = reports, LegacyPublishedReports = legacyReports, CanViewReports = canViewReports });
+
+        decimal? estimatedFee = null;
+        string? estimatedCategory = null;
+        if (isAvailable && vehicle.EngineCapacityCc is > 0)
+        {
+            var quote = AutoVerifyMVC.Services.InspectionFeeCalculator.Calculate(vehicle);
+            estimatedFee = quote.Fee;
+            estimatedCategory = quote.Category;
+        }
+
+        var buyerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var hasActiveRequest = isAvailable
+            && User.IsInRole("Buyer")
+            && !string.IsNullOrEmpty(buyerId)
+            && await _dbContext.CarInquiries.AsNoTracking().AnyAsync(item =>
+                item.CarListingId == id && item.BuyerId == buyerId && item.RequestType == "Buyer"
+                && item.Status != "Cancelled" && item.Status != "Completed"
+                && item.Status != "SellerRejected" && item.Status != "Expired", cancellationToken);
+
+        return View(new VehicleDetailsViewModel
+        {
+            Vehicle = vehicle,
+            ListingImages = vehicle.Images.OrderBy(image => image.CreatedAtUtc).ToList(),
+            PublishedReports = reports,
+            LegacyPublishedReports = legacyReports,
+            CanViewReports = canViewReports,
+            EstimatedInspectionFee = estimatedFee,
+            EstimatedInspectionCategory = estimatedCategory,
+            HasActiveBuyerRequest = hasActiveRequest
+        });
     }
 
     [HttpGet, EnableRateLimiting("browse")]
@@ -85,6 +115,25 @@ public class HomeController : Controller
     public IActionResult Privacy()
     {
         return View();
+    }
+
+    [HttpGet]
+    public IActionResult Terms()
+    {
+        return View();
+    }
+
+    [AcceptVerbs("GET", "POST"), IgnoreAntiforgeryToken, ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
+    public IActionResult StatusCode(int? code)
+    {
+        if (code == StatusCodes.Status404NotFound)
+        {
+            Response.StatusCode = StatusCodes.Status404NotFound;
+            return View("NotFound");
+        }
+
+        Response.StatusCode = code ?? StatusCodes.Status500InternalServerError;
+        return View("Error", new ErrorViewModel { RequestId = Activity.Current?.Id ?? HttpContext.TraceIdentifier });
     }
 
     [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]

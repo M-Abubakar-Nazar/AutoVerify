@@ -1,0 +1,56 @@
+@model IReadOnlyList<AutoVerifyMVC.Models.AppNotification>
+@{
+    ViewData["Title"] = "Notifications";
+    var unreadCount = Model.Count(item => item.ReadAtUtc is null);
+}
+
+<main class="container py-5" style="max-width: 920px">
+    <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
+        <div>
+            <p class="text-uppercase small fw-bold text-primary mb-1">Account updates</p>
+            <h1 class="h2 mb-1">Notification history</h1>
+            <p class="text-muted mb-0">Showing your latest @Model.Count notifications (@unreadCount unread).</p>
+        </div>
+        @if (unreadCount > 0)
+        {
+            <form asp-controller="Notifications" asp-action="MarkAllRead" method="post">
+                @Html.AntiForgeryToken()
+                <button class="btn btn-outline-primary btn-sm" type="submit">Mark all as read</button>
+            </form>
+        }
+    </div>
+
+    @if (Model.Count == 0)
+    {
+        <div class="alert alert-light border">You do not have any notifications yet.</div>
+    }
+    else
+    {
+        <div class="list-group shadow-sm">
+            @foreach (var item in Model)
+            {
+                var isUnread = item.ReadAtUtc is null;
+                <article class="list-group-item @(isUnread ? "list-group-item-light border-start border-primary border-4" : "")">
+                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-1">
+                        <span class="badge @(isUnread ? "text-bg-primary" : "text-bg-secondary")">@(isUnread ? "Unread" : "Read")</span>
+                        <time class="small text-muted" datetime="@item.CreatedAtUtc.ToString("O")">
+                            @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(item.CreatedAtUtc).ToString("MMM d, yyyy h:mm tt")
+                        </time>
+                    </div>
+                    <p class="mb-1">@item.Message</p>
+                    <div class="small text-muted">
+                        Event: @item.EventType
+                        @if (!string.IsNullOrWhiteSpace(item.RelatedEntity) && item.RelatedEntityId is int relatedId)
+                        {
+                            <span> · @item.RelatedEntity #@relatedId</span>
+                        }
+                        @if (item.ReadAtUtc is DateTime readAt)
+                        {
+                            <span> · Read @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(readAt).ToString("MMM d, yyyy h:mm tt")</span>
+                        }
+                    </div>
+                </article>
+            }
+        </div>
+    }
+</main>

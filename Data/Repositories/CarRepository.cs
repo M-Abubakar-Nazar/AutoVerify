@@ -8,56 +8,50 @@ namespace AutoVerifyMVC.Data.Repositories;
 public class CarRepository(ApplicationDbContext dbContext, IMemoryCache cache) : ICarRepository
 {
     private static long _publicListingsVersion;
-    private const string CardQuery = """
+    private static readonly string CardQuery = $$"""
         SELECT c.Id, c.Make, c.Model, c.Trim, c.ModelYear, c.Price, c.MileageKm, c.EngineCapacityCc,
                c.IsImported, c.IsFourWheelDrive, c.IsHighEndCategory, c.IsElectricVehicle,
                c.Engine, c.Transmission, c.FuelType, c.Description, c.ImagePath, c.Location, c.BodyType,
                c.Status, c.IsSeedData, c.SellerId, COALESCE(u.FullName, N'AutoVerify') AS SellerName,
+               CAST(CASE WHEN activeManagedSale.Id IS NULL THEN 0 ELSE 1 END AS bit) AS IsManagedSale,
                CAST(CASE WHEN activePromotion.Id IS NULL THEN 0 ELSE 1 END AS bit) AS IsPromotionActive,
                activePromotion.EndsAtUtc AS PromotionEndsAtUtc
         FROM dbo.CarListings AS c
         LEFT JOIN dbo.AspNetUsers AS u ON u.Id = c.SellerId
         OUTER APPLY (
+            SELECT TOP (1) m.Id
+            FROM dbo.ManagedSaleCases AS m
+            WHERE m.CarListingId = c.Id AND m.Status IN ({{PublicListingRanking.ManagedSaleStatusesSql}})
+            ORDER BY m.MarketingStartedAtUtc DESC, m.Id DESC
+        ) AS activeManagedSale
+        OUTER APPLY (
             SELECT TOP (1) p.Id, p.EndsAtUtc
             FROM dbo.ListingPromotions AS p
-            WHERE p.CarListingId = c.Id AND p.Status = N'Active'
+            WHERE p.CarListingId = c.Id AND p.Status = N'{{PublicListingRanking.ActivePromotionStatus}}'
               AND p.StartsAtUtc <= SYSUTCDATETIME() AND p.EndsAtUtc > SYSUTCDATETIME()
+              AND EXISTS (
+                  SELECT 1 FROM dbo.PromotionPayments AS pp
+                  WHERE pp.ListingPromotionId = p.Id
+                    AND pp.Status = N'{{PublicListingRanking.SuccessfulPromotionPaymentStatus}}'
+              )
             ORDER BY p.EndsAtUtc DESC
         ) AS activePromotion
         """;
 
-    public async Task<CarListingPageViewModel> GetPublicListingsAsync(
-        string? searchTerm, string? priceRange, int skip, int take, CancellationToken cancellationToken = default,
-        CarSearchFilters? filters = null)
+    internal static readonly string PublicListingsSql = BuildPublicListingsSql(null);
+
+    internal static string BuildPublicListingsSql(string? sortBy)
     {
-        skip = Math.Max(0, skip);
-        take = Math.Clamp(take, 1, 100);
-        var priceBounds = CarPriceRanges.GetBounds(priceRange);
-        var normalizedSearch = string.IsNullOrWhiteSpace(searchTerm) ? string.Empty : searchTerm.Trim();
-        filters ??= new CarSearchFilters();
-        var normalizedFilters = new CarSearchFilters
+        var secondaryOrder = NormalizeSortKey(sortBy) switch
         {
-            MinimumYear = filters.MinimumYear,
-            MaximumYear = filters.MaximumYear,
-            MinimumEngineCc = filters.MinimumEngineCc,
-            MaximumEngineCc = filters.MaximumEngineCc,
-            MinimumPrice = filters.MinimumPrice,
-            MaximumPrice = filters.MaximumPrice,
-            Location = filters.Location?.Trim(),
-            FuelType = filters.FuelType?.Trim(),
-            Transmission = filters.Transmission?.Trim(),
-            IsImported = filters.IsImported
+            "price-asc" => "c.Price ASC, c.CreatedAtUtc DESC, c.Id",
+            "price-desc" => "c.Price DESC, c.CreatedAtUtc DESC, c.Id",
+            "year-desc" => "c.ModelYear DESC, c.CreatedAtUtc DESC, c.Id",
+            "mileage-asc" => "c.MileageKm ASC, c.CreatedAtUtc DESC, c.Id",
+            _ => "c.CreatedAtUtc DESC, c.Id"
         };
-        var filterKey = string.Join('|', normalizedFilters.MinimumYear, normalizedFilters.MaximumYear,
-            normalizedFilters.MinimumEngineCc, normalizedFilters.MaximumEngineCc,
-            normalizedFilters.MinimumPrice, normalizedFilters.MaximumPrice, normalizedFilters.Location,
-            normalizedFilters.FuelType, normalizedFilters.Transmission, normalizedFilters.IsImported);
-        var cacheKey = $"public-listings:{Interlocked.Read(ref _publicListingsVersion)}:{normalizedSearch}:{priceRange}:{filterKey}:{skip}:{take}";
-        if (cache.TryGetValue(cacheKey, out CarListingPageViewModel? cached) && cached is not null)
-            return cached;
-        var connection = dbContext.Database.GetDbConnection();
-        var command = new CommandDefinition(
-            CardQuery + Environment.NewLine + """
+
+        return CardQuery + Environment.NewLine + $$"""
             WHERE c.Status = N'Available'
               AND (@SearchTerm IS NULL OR c.Make LIKE @Pattern OR c.Model LIKE @Pattern OR c.Trim LIKE @Pattern)
               AND (@MinimumPrice IS NULL OR (@MinimumInclusive = 1 AND c.Price >= @MinimumPrice) OR (@MinimumInclusive = 0 AND c.Price > @MinimumPrice))
@@ -72,9 +66,58 @@ public class CarRepository(ApplicationDbContext dbContext, IMemoryCache cache) :
               AND (@FuelType IS NULL OR (@FuelType = N'EV' AND c.IsElectricVehicle = 1) OR c.FuelType = @FuelType)
               AND (@Transmission IS NULL OR c.Transmission = @Transmission)
               AND (@IsImported IS NULL OR c.IsImported = @IsImported)
-            ORDER BY CASE WHEN activePromotion.Id IS NULL THEN 1 ELSE 0 END, c.CreatedAtUtc DESC, c.Id
+              AND (@BodyType IS NULL OR c.BodyType = @BodyType)
+              AND (@IsFourWheelDrive IS NULL OR c.IsFourWheelDrive = @IsFourWheelDrive)
+            ORDER BY {{PublicListingRanking.PriorityOrderExpression}}, {{secondaryOrder}}
             OFFSET @Skip ROWS FETCH NEXT @PageSize ROWS ONLY
-            """,
+            """;
+    }
+
+    internal static string NormalizeSortKey(string? sortBy) => sortBy?.Trim().ToLowerInvariant() switch
+    {
+        "price-asc" => "price-asc",
+        "price-desc" => "price-desc",
+        "year-desc" => "year-desc",
+        "mileage-asc" => "mileage-asc",
+        _ => "newest"
+    };
+
+    public async Task<CarListingPageViewModel> GetPublicListingsAsync(
+        string? searchTerm, string? priceRange, int skip, int take, CancellationToken cancellationToken = default,
+        CarSearchFilters? filters = null)
+    {
+        (skip, take) = NormalizePage(skip, take);
+        var priceBounds = CarPriceRanges.GetBounds(priceRange);
+        var normalizedSearch = string.IsNullOrWhiteSpace(searchTerm) ? string.Empty : searchTerm.Trim();
+        filters ??= new CarSearchFilters();
+        var normalizedSort = NormalizeSortKey(filters.SortBy);
+        var normalizedFilters = new CarSearchFilters
+        {
+            MinimumYear = filters.MinimumYear,
+            MaximumYear = filters.MaximumYear,
+            MinimumEngineCc = filters.MinimumEngineCc,
+            MaximumEngineCc = filters.MaximumEngineCc,
+            MinimumPrice = filters.MinimumPrice,
+            MaximumPrice = filters.MaximumPrice,
+            Location = filters.Location?.Trim(),
+            FuelType = filters.FuelType?.Trim(),
+            Transmission = filters.Transmission?.Trim(),
+            IsImported = filters.IsImported,
+            BodyType = filters.BodyType?.Trim(),
+            IsFourWheelDrive = filters.IsFourWheelDrive,
+            SortBy = normalizedSort
+        };
+        var filterKey = string.Join('|', normalizedFilters.MinimumYear, normalizedFilters.MaximumYear,
+            normalizedFilters.MinimumEngineCc, normalizedFilters.MaximumEngineCc,
+            normalizedFilters.MinimumPrice, normalizedFilters.MaximumPrice, normalizedFilters.Location,
+            normalizedFilters.FuelType, normalizedFilters.Transmission, normalizedFilters.IsImported,
+            normalizedFilters.BodyType, normalizedFilters.IsFourWheelDrive, normalizedFilters.SortBy);
+        var cacheKey = $"public-listings:{Interlocked.Read(ref _publicListingsVersion)}:{normalizedSearch}:{priceRange}:{filterKey}:{skip}:{take}";
+        if (cache.TryGetValue(cacheKey, out CarListingPageViewModel? cached) && cached is not null)
+            return cached;
+        var connection = dbContext.Database.GetDbConnection();
+        var command = new CommandDefinition(
+            BuildPublicListingsSql(normalizedSort),
             new
             {
                 SearchTerm = string.IsNullOrWhiteSpace(searchTerm) ? null : searchTerm.Trim(),
@@ -93,6 +136,8 @@ public class CarRepository(ApplicationDbContext dbContext, IMemoryCache cache) :
                 FuelType = string.IsNullOrWhiteSpace(normalizedFilters.FuelType) ? null : normalizedFilters.FuelType,
                 Transmission = string.IsNullOrWhiteSpace(normalizedFilters.Transmission) ? null : normalizedFilters.Transmission,
                 IsImported = normalizedFilters.IsImported,
+                BodyType = string.IsNullOrWhiteSpace(normalizedFilters.BodyType) ? null : normalizedFilters.BodyType,
+                IsFourWheelDrive = normalizedFilters.IsFourWheelDrive,
                 Skip = skip,
                 PageSize = take + 1
             },
@@ -241,4 +286,7 @@ public class CarRepository(ApplicationDbContext dbContext, IMemoryCache cache) :
     }
 
     public static void InvalidatePublicListings() => Interlocked.Increment(ref _publicListingsVersion);
+
+    internal static (int Skip, int Take) NormalizePage(int skip, int take) =>
+        (Math.Max(0, skip), Math.Clamp(take, 1, 100));
 }

@@ -6,16 +6,23 @@
 <main class="container py-5">
     <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
         <div><p class="text-uppercase small fw-bold text-primary mb-1">Administration</p><h1 class="h2 mb-1">Platform overview</h1><p class="text-muted mb-0">Live account, vehicle, and inspection activity.</p></div>
-        <span class="badge text-bg-success">System online</span>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <a class="btn btn-outline-secondary btn-sm" asp-action="AuditLog">Security audit log</a>
+            <span class="badge text-bg-success">System online</span>
+        </div>
     </div>
 
     @if (TempData["AdminMessage"] is string message)
     {
-        <div class="alert alert-success">@message</div>
+        <div class="alert alert-success" role="status">@message</div>
     }
     @if (TempData["AdminError"] is string error)
     {
-        <div class="alert alert-danger">@error</div>
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+    @if (ViewData["DeletionMigrationRequired"] is true)
+    {
+        <div class="alert alert-warning">Account deletion requests are unavailable until the database migration is applied. Other dashboard features remain available.</div>
     }
     <div id="admin-ajax-message" aria-live="polite"></div>
 
@@ -45,7 +52,7 @@
                     <tr><td>@sale.CarListing.ModelYear @sale.CarListing.Make @sale.CarListing.Model<br /><span class="small text-muted">Seller @sale.SellerId</span></td><td>@sale.AgreementVersion<br /><span class="small">Accepted @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(sale.AgreementAcceptedAtUtc).ToString("MMM d, yyyy h:mm tt")</span></td><td>@sale.Status</td><td>
                     @if (sale.Status == "EvaluationRequested")
                     {
-                        <form asp-action="EvaluateManagedSale" method="post" class="d-flex gap-2">@Html.AntiForgeryToken()<input type="hidden" name="caseId" value="@sale.Id" /><input class="form-control form-control-sm" name="marketValue" type="number" min="1" step="1000" placeholder="Market value PKR" required /><button class="btn btn-sm btn-primary" type="submit">Send guide</button></form>
+                        <form asp-action="EvaluateManagedSale" method="post" class="d-flex gap-2">@Html.AntiForgeryToken()<input type="hidden" name="caseId" value="@sale.Id" /><input class="form-control form-control-sm" name="marketValue" type="number" min="1" step="1000" aria-label="Estimated market value in PKR" placeholder="Market value PKR" required /><button class="btn btn-sm btn-primary" type="submit">Send guide</button></form>
                     }
                     @if (sale.EstimatedMarketValue is decimal market) { <div>Market PKR @market.ToString("N0"); guide PKR @sale.SuggestedAskMinimum?.ToString("N0")–@sale.SuggestedAskMaximum?.ToString("N0")</div> }
                     @if (sale.MarketingStartedAtUtc is DateTime started) { <div class="small">Marketing @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(started).ToString("MMM d") · ends @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(sale.MandateEndsAtUtc!.Value).ToString("MMM d, yyyy")</div> }
@@ -57,13 +64,13 @@
                     }
                     @if (sale.Status is "ActiveMarketing" or "ExtendedFreePeriod")
                     {
-                        <form asp-action="RecordManagedSale" method="post" class="mb-2">@Html.AntiForgeryToken()<input type="hidden" name="caseId" value="@sale.Id" /><div class="input-group input-group-sm"><input class="form-control" name="salePrice" type="number" min="1" step="1000" placeholder="Cleared sale PKR" required /><button class="btn btn-success" type="submit">Record sale</button></div></form>
-                        <form asp-action="CloseManagedSale" method="post">@Html.AntiForgeryToken()<input type="hidden" name="caseId" value="@sale.Id" /><select class="form-select form-select-sm mb-1" name="eventType" required><option value="">Classify closure</option><option value="IndependentSale">Seller independently sold · 30,000</option><option value="VoluntaryCancellation">Seller cancelled · 10,000</option></select><input class="form-control form-control-sm mb-1" name="reason" maxlength="500" placeholder="Decision reason" required /><button class="btn btn-sm btn-outline-danger" type="submit">Record one outcome</button></form>
+                        <form asp-action="RecordManagedSale" method="post" class="mb-2">@Html.AntiForgeryToken()<input type="hidden" name="caseId" value="@sale.Id" /><div class="input-group input-group-sm"><input class="form-control" name="salePrice" type="number" min="1" step="1000" aria-label="Cleared sale amount in PKR" placeholder="Cleared sale PKR" required /><button class="btn btn-success" type="submit">Record sale</button></div></form>
+                        <form asp-action="CloseManagedSale" method="post">@Html.AntiForgeryToken()<input type="hidden" name="caseId" value="@sale.Id" /><select class="form-select form-select-sm mb-1" name="eventType" aria-label="Managed sale closure event" required><option value="">Classify closure</option><option value="IndependentSale">Seller independently sold · @AutoVerifyMVC.Models.ManagedSalePricingRules.IndependentSalePenaltyLabel</option><option value="VoluntaryCancellation">Seller cancelled · @AutoVerifyMVC.Models.ManagedSalePricingRules.VoluntaryCancellationPenaltyLabel</option></select><input class="form-control form-control-sm mb-1" name="reason" maxlength="500" aria-label="Closure decision reason" placeholder="Decision reason" required /><button class="btn btn-sm btn-outline-danger" type="submit">Record one outcome</button></form>
                     }
                     @if (sale.SettlementStatus == "PayoutDue")
                     {
                         <div class="small">Cleared PKR @sale.SalePrice?.ToString("N0"); @sale.CommissionRate.ToString("P2") rate; commission PKR @sale.PercentageCommission.ToString("N0"); inspection PKR @sale.InspectionExpense.ToString("N0"); deduction PKR @sale.GrossCompanyDeduction.ToString("N0"); seller net PKR @sale.SellerNetPayout.ToString("N0")</div>
-                        <form asp-action="RecordManagedPayout" method="post" class="mt-2">@Html.AntiForgeryToken()<input type="hidden" name="caseId" value="@sale.Id" /><button class="btn btn-sm btn-success" type="submit">Record simulated payout</button></form>
+                        <form asp-action="RecordManagedPayout" method="post" class="mt-2">@Html.AntiForgeryToken()<input type="hidden" name="caseId" value="@sale.Id" /><button class="btn btn-sm btn-success" type="submit">Record payout</button></form>
                     }
                     @if (sale.SettlementStatus == "PaidOut") { <div>Paid PKR @sale.SellerNetPayout.ToString("N0") at @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(sale.PaidOutAtUtc!.Value).ToString("MMM d, yyyy h:mm tt")</div> }
                     @if (sale.Status == "ClosedWithSellerCharge") { <div>@sale.ClosureEvent · charge PKR @sale.PenaltyAmount.ToString("N0")<br />@sale.AdminDecisionReason</div> }
@@ -107,6 +114,29 @@
                     </article>
                 }
             }
+            <hr class="my-4" />
+            <h3 class="h5">Published inspection reports</h3>
+            @if (Model.PublishedReports.Count == 0) { <p class="text-muted mb-0">No published reports available.</p> }
+            else
+            {
+                <div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th scope="col">Vehicle / report</th><th scope="col">Inspector</th><th scope="col">Inspection date</th><th scope="col">Restrict</th></tr></thead><tbody>
+                @foreach (var report in Model.PublishedReports)
+                {
+                    <tr>
+                        <td>@report.CarInquiry.CarListing.ModelYear @report.CarInquiry.CarListing.Make @report.CarInquiry.CarListing.Model · #@report.Id (v@report.Version)</td>
+                        <td>@report.Inspector.FullName</td>
+                        <td>@AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(report.InspectionDateUtc).ToString("MMM d, yyyy")</td>
+                        <td>
+                            <form asp-action="RestrictInspectionReport" method="post" class="d-flex gap-2">
+                                @Html.AntiForgeryToken()<input type="hidden" name="reportId" value="@report.Id" />
+                                <input class="form-control form-control-sm" name="reason" maxlength="500" aria-label="Restriction reason for report @report.Id" placeholder="Mandatory restriction reason" required />
+                                <button class="btn btn-sm btn-outline-danger text-nowrap" type="submit">Restrict report</button>
+                            </form>
+                        </td>
+                    </tr>
+                }
+                </tbody></table></div>
+            }
         </div>
     </section>
 
@@ -138,7 +168,7 @@
                     <tr><td>@request.CarInquiry.CarListing.ModelYear @request.CarInquiry.CarListing.Make @request.CarInquiry.CarListing.Model<br />@request.CarInquiry.Buyer.FullName<br /><span class="small">@request.BuyerReason</span></td><td>@(request.CarInquiry.Inspector?.FullName ?? "Unassigned")</td><td>@AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(request.PreviousAppointmentAtUtc).ToString("MMM d, h:mm tt")</td><td>@proposedLocal.ToString("MMM d, yyyy h:mm tt")</td><td>
                         <form asp-action="ConfirmInspectionReschedule" method="post" class="d-flex flex-column gap-2">
                             @Html.AntiForgeryToken()<input type="hidden" name="rescheduleId" value="@request.Id" />
-                            <select class="form-select form-select-sm" name="inspectorId" required><option value="">Select available inspector</option>@foreach (var inspector in Model.InspectorOptions) { <option value="@inspector.Id" selected="@(inspector.Id == request.CarInquiry.InspectorId)">@inspector.Name</option> }</select>
+                            <select class="form-select form-select-sm" name="inspectorId" aria-label="Select available inspector for reschedule @request.Id" required><option value="">Select available inspector</option>@foreach (var inspector in Model.InspectorOptions) { <option value="@inspector.Id" selected="@(inspector.Id == request.CarInquiry.InspectorId)">@inspector.Name</option> }</select>
                             <label class="small" for="confirm-reschedule-@request.Id">Final appointment time (Pakistan time)</label>
                             <input id="confirm-reschedule-@request.Id" class="form-control form-control-sm" name="appointmentAt" type="datetime-local" value="@proposedLocal.ToString("yyyy-MM-ddTHH:mm")" required />
                             <button class="btn btn-sm btn-primary" type="submit">Confirm inspector and time</button>
@@ -151,10 +181,32 @@
     </section>
 
     <section class="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-3 mb-5" aria-label="Platform statistics">
-        <div class="col"><div class="card h-100"><div class="card-body"><div class="small text-muted">Registered users</div><div class="display-6 fw-bold">@Model.TotalUsers</div><div class="small text-muted">@Model.BuyerCount buyers · @Model.SellerCount sellers</div><div class="small text-muted">@Model.InspectorCount inspectors · @Model.AdministratorCount admins</div></div></div></div>
+        <div class="col"><div class="card h-100"><div class="card-body"><div class="small text-muted">Active accounts</div><div id="admin-active-user-count" class="display-6 fw-bold">@Model.ActiveUsers</div><div class="small text-muted"><span id="admin-active-role-counts">@Model.BuyerCount buyers · @Model.SellerCount sellers · @Model.InspectorCount inspectors · @Model.AdministratorCount admins</span></div><div class="small text-muted"><span id="admin-total-user-count">@Model.TotalUsers</span> registered in total</div></div></div></div>
         <div class="col"><div class="card h-100"><div class="card-body"><div class="small text-muted">Vehicle listings</div><div class="display-6 fw-bold">@Model.TotalListings</div><div class="small text-muted">@Model.AvailableListings currently available</div></div></div></div>
         <div class="col"><div class="card h-100"><div class="card-body"><div class="small text-muted">Inspection requests</div><div class="display-6 fw-bold">@Model.TotalInquiries</div><div class="small text-muted">@Model.PendingInquiries pending</div></div></div></div>
         <div class="col"><div class="card h-100"><div class="card-body"><div class="small text-muted">Reports completed</div><div class="display-6 fw-bold">@Model.CompletedInspections</div><div class="small text-muted">@Model.ActiveInspections in progress</div></div></div></div>
+    </section>
+
+    <section class="card shadow-sm mb-5" aria-labelledby="account-deletion-heading">
+        <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center mb-3"><h2 id="account-deletion-heading" class="h4 mb-0">Account deletion requests</h2><span class="badge text-bg-warning">@Model.PendingAccountDeletions.Count pending</span></div>
+            @if (Model.PendingAccountDeletions.Count == 0)
+            {
+                <p class="text-muted mb-0">No account deletion requests are waiting for review.</p>
+            }
+            else
+            {
+                <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Account</th><th>Reason</th><th>Requested</th><th>Admin note</th><th>Decision</th></tr></thead><tbody>
+                @foreach (var deletion in Model.PendingAccountDeletions)
+                {
+                    <tr><td>@deletion.User.FullName<br /><small>@deletion.User.Email</small></td><td>@deletion.Reason</td><td>@AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(deletion.CreatedAtUtc).ToString("MMM d, yyyy h:mm tt")</td><td>
+                        <form asp-action="DecideAccountDeletion" method="post" class="d-flex gap-2">@Html.AntiForgeryToken()<input type="hidden" name="requestId" value="@deletion.Id" /><input class="form-control form-control-sm" name="adminNote" maxlength="1000" aria-label="Administrator note for deletion request @deletion.Id" placeholder="Optional note" /><button class="btn btn-sm btn-success" name="approve" value="true" type="submit" data-confirm="Close this account and anonymize its profile?">Approve</button><button class="btn btn-sm btn-outline-danger" name="approve" value="false" type="submit">Reject</button></form>
+                    </td></tr>
+                }
+                </tbody></table></div>
+                <p class="small text-muted mb-0">Approval permanently disables login and anonymizes the profile. Transaction records and audit history are retained for consistency.</p>
+            }
+        </div>
     </section>
 
     <section class="card shadow-sm mb-5" aria-labelledby="promotion-expiry-heading">
@@ -169,11 +221,35 @@
             }
             else
             {
-                <div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Vehicle</th><th>Seller</th><th>Fee</th><th>Payment</th><th>Expires (local)</th><th>Time remaining</th></tr></thead><tbody>
+                <div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th scope="col">Vehicle</th><th scope="col">Seller</th><th scope="col">Fee</th><th scope="col">Payment</th><th scope="col">Expires (local)</th><th scope="col">Time remaining</th><th scope="col">Reminder</th></tr></thead><tbody>
                     @foreach (var promotion in Model.Promotions)
                     {
                         var remaining = promotion.EndsAtUtc - DateTime.UtcNow;
-                        <tr><td>@promotion.VehicleName</td><td>@promotion.SellerName</td><td>PKR @promotion.Fee.ToString("N0")</td><td>@promotion.PaymentStatus</td><td>@AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(promotion.EndsAtUtc).ToString("MMM d, yyyy h:mm tt")</td><td>@Math.Max(0, (int)remaining.TotalDays)d @Math.Max(0, remaining.Hours)h</td></tr>
+                        <tr>
+                            <td>@promotion.VehicleName</td>
+                            <td>@promotion.SellerName</td>
+                            <td>PKR @promotion.Fee.ToString("N0")</td>
+                            <td>@promotion.PaymentStatus</td>
+                            <td>@AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(promotion.EndsAtUtc).ToString("MMM d, yyyy h:mm tt")</td>
+                            <td>@Math.Max(0, (int)remaining.TotalDays)d @Math.Max(0, remaining.Hours)h</td>
+                            <td>
+                                @if (promotion.ReminderSentAtUtc is DateTime sentAt)
+                                {
+                                    <span class="small text-muted">Sent @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(sentAt).ToString("MMM d, h:mm tt")</span>
+                                }
+                                else if (remaining <= TimeSpan.FromDays(2) && remaining > TimeSpan.Zero)
+                                {
+                                    <form asp-action="SendPromotionReminder" method="post">
+                                        @Html.AntiForgeryToken()<input type="hidden" name="promotionId" value="@promotion.Id" />
+                                        <button class="btn btn-sm btn-outline-warning text-nowrap" type="submit">Send 2-day reminder</button>
+                                    </form>
+                                }
+                                else
+                                {
+                                    <span class="small text-muted">Due in &gt;2 days</span>
+                                }
+                            </td>
+                        </tr>
                     }
                 </tbody></table></div>
             }
@@ -203,6 +279,73 @@
         </div>
     </section>
 
+    @{
+        var buyerAwaitingSellerCount = Model.Inquiries.Count(i => i.RequestType == "Buyer" && i.Status == "AwaitingSellerDecision");
+        var expiredBuyerCount = Model.Inquiries.Count(i => i.RequestType == "Buyer" && i.Status == "Expired");
+        var buyerAwaitingAssignmentCount = Model.Inquiries.Count(i => i.RequestType == "Buyer" && i.Status == "AwaitingInspectorAssignment");
+        var buyerAwaitingPaymentCount = Model.Inquiries.Count(i => i.RequestType == "Buyer" && i.Status == "AwaitingPayment");
+        var sellerAwaitingPayment = Model.Inquiries.Where(i => i.RequestType == "Seller" && i.Status == "AwaitingSellerPayment").ToList();
+        var sellerAwaitingAssignmentCount = Model.Inquiries.Count(i => i.RequestType == "Seller" && i.Status == "AwaitingInspectorAssignment");
+        var receiptsAwaitingVerificationCount = Model.Inquiries.Count(i => i.PaymentVerificationStatus == "AwaitingVerification");
+    }
+
+    <section class="card shadow-sm mb-5" aria-labelledby="seller-requests-heading">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <h2 id="seller-requests-heading" class="h4 mb-0">Pending Seller Inspection Requests</h2>
+                <div class="d-flex gap-2">
+                    <a class="btn btn-sm btn-outline-primary" asp-controller="Payments" asp-action="Review">Payment Verification Review</a>
+                    <a class="btn btn-sm btn-outline-secondary" asp-controller="Payments" asp-action="Methods">Payment Methods</a>
+                </div>
+            </div>
+            <div class="row g-2 small mb-3">
+                <div class="col-6 col-lg-3"><div class="border rounded p-2">Buyer awaiting Seller: <strong>@buyerAwaitingSellerCount</strong></div></div>
+                <div class="col-6 col-lg-3"><div class="border rounded p-2">Expired Buyer requests: <strong>@expiredBuyerCount</strong></div></div>
+                <div class="col-6 col-lg-3"><div class="border rounded p-2">Buyer awaiting assignment: <strong>@buyerAwaitingAssignmentCount</strong></div></div>
+                <div class="col-6 col-lg-3"><div class="border rounded p-2">Buyer awaiting payment: <strong>@buyerAwaitingPaymentCount</strong></div></div>
+                <div class="col-6 col-lg-4"><div class="border rounded p-2">Seller awaiting payment: <strong>@sellerAwaitingPayment.Count</strong></div></div>
+                <div class="col-6 col-lg-4"><div class="border rounded p-2">Receipts awaiting verification: <strong>@receiptsAwaitingVerificationCount</strong></div></div>
+                <div class="col-6 col-lg-4"><div class="border rounded p-2">Paid Seller requests awaiting assignment: <strong>@sellerAwaitingAssignmentCount</strong></div></div>
+            </div>
+            @if (sellerAwaitingPayment.Count == 0)
+            {
+                <p class="text-muted mb-0">No seller-requested inspections are currently awaiting payment.</p>
+            }
+            else
+            {
+                <div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Vehicle</th><th>Seller</th><th>Fee (85% Seller / 15% Concession)</th><th>Requested (PKT)</th><th>Payment State</th><th>Action</th></tr></thead><tbody>
+                    @foreach (var req in sellerAwaitingPayment)
+                    {
+                        var sellerPayable = AutoVerifyMVC.Services.InspectionFeeCalculator.CalculateSellerPayment(req.InspectionFee);
+                        <tr>
+                            <td>@req.VehicleName</td>
+                            <td>@req.SellerName</td>
+                            <td>PKR @req.InspectionFee.ToString("N0") <span class="text-muted small">(Payable: PKR @sellerPayable.ToString("N0") · Concession: PKR @req.CompanyConcession.ToString("N0"))</span></td>
+                            <td>@AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(req.CreatedAtUtc).ToString("MMM d, yyyy h:mm tt")</td>
+                            <td>
+                                <span class="badge text-bg-warning">@req.Status</span>
+                                @if (!string.IsNullOrWhiteSpace(req.PaymentVerificationStatus))
+                                {
+                                    <div class="small mt-1">Receipt: <strong>@req.PaymentVerificationStatus</strong></div>
+                                }
+                            </td>
+                            <td>
+                                @if (req.PaymentVerificationStatus == "AwaitingVerification")
+                                {
+                                    <a class="btn btn-sm btn-primary" asp-controller="Payments" asp-action="Review">Review receipt</a>
+                                }
+                                else
+                                {
+                                    <span class="small text-muted">Waiting for seller receipt</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody></table></div>
+            }
+        </div>
+    </section>
+
     <section class="card shadow-sm" aria-labelledby="requests-heading">
         <div class="card-body">
             <div class="d-flex justify-content-between align-items-center mb-3"><h2 id="requests-heading" class="h4 mb-0">Inspection activity</h2><span class="small text-muted">Most recent @Model.Inquiries.Count</span></div>
@@ -212,10 +355,10 @@
             }
             else
             {
-                <div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Vehicle</th><th>Buyer</th><th>Seller</th><th>Inspector</th><th>Status</th><th>Requested</th><th>Manage</th></tr></thead><tbody>
+                <div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Vehicle</th><th>Buyer</th><th>Seller</th><th>Inspector</th><th>Status &amp; Payment</th><th>Requested</th><th>Manage</th></tr></thead><tbody>
                     @foreach (var inquiry in Model.Inquiries)
                     {
-                        var statusClass = inquiry.Status == "Pending" ? "text-bg-warning" : inquiry.Status == "Completed" ? "text-bg-success" : inquiry.Status == "Cancelled" ? "text-bg-secondary" : "text-bg-primary";
+                        var statusClass = inquiry.Status == "Pending" ? "text-bg-warning" : inquiry.Status == "Completed" ? "text-bg-success" : inquiry.Status is "Cancelled" or "Expired" or "SellerRejected" ? "text-bg-secondary" : "text-bg-primary";
                         <tr>
                             <td>@inquiry.VehicleName<div class="small text-muted">@inquiry.RequestType inspection · PKR @inquiry.InspectionFee.ToString("N0")</div>
                                 @if (inquiry.PreferredDate1AtUtc is DateTime firstPreference)
@@ -223,7 +366,17 @@
                                     <div class="small text-muted">Buyer prefers @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(firstPreference).ToString("MMM d, h:mm tt")</div>
                                 }
                             </td><td>@inquiry.BuyerName</td><td>@inquiry.SellerName</td><td data-inspector-name>@inquiry.InspectorName</td>
-                            <td><span class="badge @statusClass" data-inquiry-status>@inquiry.Status</span></td>
+                            <td>
+                                <span class="badge @statusClass" data-inquiry-status>@inquiry.Status</span>
+                                @if (!string.IsNullOrWhiteSpace(inquiry.PaymentStatus))
+                                {
+                                    <div class="small text-success mt-1">Payment: @inquiry.PaymentStatus</div>
+                                }
+                                else if (!string.IsNullOrWhiteSpace(inquiry.PaymentVerificationStatus))
+                                {
+                                    <div class="small text-muted mt-1">Receipt: @inquiry.PaymentVerificationStatus</div>
+                                }
+                            </td>
                             <td>@AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(inquiry.CreatedAtUtc).ToString("MMM d, yyyy h:mm tt")</td>
                             <td>
                                 @if (inquiry.Status is "AwaitingInspectorAssignment" or "AwaitingPayment" or "Scheduled")
@@ -231,14 +384,14 @@
                                     <form asp-action="AssignInspection" method="post" class="mb-2">
                                         @Html.AntiForgeryToken()
                                         <input type="hidden" name="inquiryId" value="@inquiry.Id" />
-                                        <select class="form-select form-select-sm mb-1" name="inspectorId" required>
+                                        <select class="form-select form-select-sm mb-1" name="inspectorId" aria-label="Select approved inspector for request @inquiry.Id" required>
                                             <option value="">Select approved inspector</option>
                                             @foreach (var inspector in Model.InspectorOptions)
                                             {
                                                 <option value="@inspector.Id">@inspector.Name</option>
                                             }
                                         </select>
-                                        <input class="form-control form-control-sm mb-1" name="appointmentAt" type="datetime-local" min="@AutoVerifyMVC.Services.PakistanTime.NowLocal.AddMinutes(30).ToString("yyyy-MM-ddTHH:mm")" required />
+                                        <input class="form-control form-control-sm mb-1" name="appointmentAt" type="datetime-local" aria-label="Appointment date and time for request @inquiry.Id" min="@AutoVerifyMVC.Services.PakistanTime.NowLocal.AddMinutes(30).ToString("yyyy-MM-ddTHH:mm")" required />
                                         <button class="btn btn-sm btn-primary" type="submit">Assign and schedule</button>
                                     </form>
                                 }
@@ -257,7 +410,7 @@
                                         @Html.AntiForgeryToken()
                                         <input type="hidden" name="inquiryId" value="@inquiry.Id" />
                                         <input type="hidden" name="cancelled" value="true" />
-                                        <input class="form-control form-control-sm mb-1" name="reason" maxlength="500" required placeholder="Cancellation/refund reason" />
+                                        <input class="form-control form-control-sm mb-1" name="reason" maxlength="500" aria-label="Cancellation or refund reason for request @inquiry.Id" required placeholder="Cancellation/refund reason" />
                                         <button class="btn btn-sm btn-outline-danger" type="submit">Cancel</button>
                                     </form>
                                 }
@@ -285,7 +438,7 @@
                         var imageUrl = string.IsNullOrWhiteSpace(listing.ImagePath) ? defaultImage : listing.ImagePath;
                         var statusClass = listing.Status == "Available" ? "text-bg-success" : listing.Status == "Sold" ? "text-bg-danger" : listing.Status == "Removed" ? "text-bg-dark" : listing.Status == "Unavailable" ? "text-bg-secondary" : "text-bg-warning";
                         <tr>
-                            <td><div class="d-flex align-items-center gap-2"><img src="@imageUrl" data-fallback-image="@defaultImage" alt="" width="72" height="48" style="object-fit:cover" /><strong>@listing.VehicleName</strong></div></td>
+                            <td><div class="d-flex align-items-center gap-2"><img src="@imageUrl" data-fallback-image="@defaultImage" alt="@listing.VehicleName" width="72" height="48" style="object-fit:cover" /><strong>@listing.VehicleName</strong></div></td>
                             <td>@listing.SellerName</td><td>PKR @listing.Price.ToString("N0")</td><td><span class="badge @statusClass" data-listing-status>@listing.Status</span></td>
                             <td>@AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(listing.CreatedAtUtc).ToString("MMM d, yyyy")</td>
                             <td>
@@ -315,6 +468,15 @@
     <script nonce="@(Context.Items["CspNonce"])">
         (() => {
             const usersUrl = '@Url.Action("AdminUsers", "Dashboard")';
+            const accountCountsUrl = '@Url.Action("AdminAccountCounts", "Dashboard")';
+
+            const refreshAccountCounts = () => $.get(accountCountsUrl).done(counts => {
+                $('#admin-active-user-count').text(counts.activeUsers);
+                $('#admin-total-user-count').text(counts.totalUsers);
+                $('#admin-active-role-counts').text(`${counts.buyerCount} buyers · ${counts.sellerCount} sellers · ${counts.inspectorCount} inspectors · ${counts.administratorCount} admins`);
+            });
+            refreshAccountCounts();
+            window.setInterval(refreshAccountCounts, 15000);
 
             const showMessage = (message, isError = false) => {
                 $('#admin-ajax-message').html($('<div>', {
@@ -366,6 +528,7 @@
                         form.find('button').text(suspended ? 'Restore' : 'Suspend')
                             .toggleClass('btn-outline-danger', !suspended)
                             .toggleClass('btn-outline-success', suspended);
+                        refreshAccountCounts();
                         showMessage(result.message);
                     })
                     .fail(xhr => showMessage(failureMessage(xhr), true));

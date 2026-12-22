@@ -26,8 +26,13 @@ public sealed class ListingPromotionService(
             return new(false, "Add a valid engine capacity in CC before promoting this listing.");
 
         var now = DateTime.UtcNow;
+        var pendingPromotion = await dbContext.ListingPromotions.FirstOrDefaultAsync(item =>
+            item.CarListingId == listingId && item.SellerId == sellerId && item.Status == "PendingPayment", cancellationToken);
+        if (pendingPromotion is not null)
+            return new(true, $"Promotion order ready. Amount due: PKR {pendingPromotion.Fee:N0}.", pendingPromotion.Fee, pendingPromotion.Id);
         var hasActivePromotion = await dbContext.ListingPromotions.AnyAsync(item =>
-            item.CarListingId == listingId && item.Status == "Active" && item.StartsAtUtc <= now && item.EndsAtUtc > now,
+            item.CarListingId == listingId && (item.Status == "PendingPayment"
+                || item.Status == "Active" && item.StartsAtUtc <= now && item.EndsAtUtc > now),
             cancellationToken);
         if (hasActivePromotion)
             return new(false, "This listing already has an active promotion.");
@@ -38,28 +43,50 @@ public sealed class ListingPromotionService(
             CarListingId = listing.Id,
             SellerId = sellerId,
             Fee = fee,
-            Status = "Active",
+            Status = "PendingPayment",
             StartsAtUtc = now,
             EndsAtUtc = now.AddDays(45),
             CreatedAtUtc = now
         };
         dbContext.ListingPromotions.Add(promotion);
-        dbContext.PromotionPayments.Add(new PromotionPayment
-        {
-            ListingPromotion = promotion,
-            Status = "Successful",
-            PaymentMethod = "Simulated",
-            Amount = fee,
-            CreatedAtUtc = now
-        });
         await dbContext.SaveChangesAsync(cancellationToken);
-        await audit.RecordAsync("PromotionPurchased", "Succeeded", sellerId, "ListingPromotion",
+        await audit.RecordAsync("PromotionPaymentRequired", "Succeeded", sellerId, "ListingPromotion",
             promotion.Id.ToString(), cancellationToken: cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        CarRepository.InvalidatePublicListings();
-        await notifications.SendAsync(sellerId, "PromotionPurchased",
-            "Your vehicle is promoted in AutoVerify search for 45 days.", "ListingPromotion", promotion.Id,
+        await notifications.SendAsync(sellerId, "PromotionPaymentRequired",
+            $"Your PKR {fee:N0} promotion order is ready. Submit a receipt for administrator verification.", "ListingPromotion", promotion.Id,
             cancellationToken);
-        return new(true, $"Promotion activated for 45 days. Simulated payment recorded: PKR {fee:N0}.", fee);
+        return new(true, $"Promotion order created. Amount due: PKR {fee:N0}. Submit your receipt for verification.", fee, promotion.Id);
+    }
+
+    public async Task<(bool Succeeded, string Message)> SendExpiryReminderAsync(
+        int promotionId, string adminId, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        var promotion = await dbContext.ListingPromotions.AsNoTracking()
+            .FirstOrDefaultAsync(item => item.Id == promotionId, cancellationToken);
+        if (promotion is null || promotion.Status != "Active" || promotion.EndsAtUtc <= now)
+            return (false, "Only an active promotion can receive an expiry reminder.");
+        if (promotion.ReminderSentAtUtc is not null)
+            return (false, "An expiry reminder has already been sent for this promotion.");
+        if (promotion.EndsAtUtc > now.AddDays(2))
+            return (false, "Expiry reminders can only be sent within 2 days of promotion expiry.");
+
+        var updated = await dbContext.ListingPromotions
+            .Where(item => item.Id == promotionId
+                && item.Status == "Active"
+                && item.EndsAtUtc > now
+                && item.EndsAtUtc <= now.AddDays(2)
+                && item.ReminderSentAtUtc == null)
+            .ExecuteUpdateAsync(update => update.SetProperty(item => item.ReminderSentAtUtc, now), cancellationToken);
+        if (updated != 1)
+            return (false, "An expiry reminder has already been sent or this promotion is no longer eligible.");
+
+        await audit.RecordAsync("PromotionExpiryReminderManual", "Succeeded", adminId, "ListingPromotion",
+            promotionId.ToString(), cancellationToken: cancellationToken);
+        await notifications.SendAsync(promotion.SellerId, "PromotionExpiring",
+            "Your promoted vehicle listing expires in 2 days. Renew it to keep its promoted placement.",
+            "ListingPromotion", promotion.Id, cancellationToken);
+        return (true, "Promotion expiry reminder sent to the seller.");
     }
 }

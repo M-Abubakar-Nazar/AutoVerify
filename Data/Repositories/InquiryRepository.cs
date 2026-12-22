@@ -24,12 +24,20 @@ public class InquiryRepository(ApplicationDbContext dbContext) : IInquiryReposit
                i.SellerDecisionDueAtUtc, i.RefundAmount, i.RefundStatus,
                i.PreferredDate1AtUtc, i.PreferredDate2AtUtc,
                i.PaidAtUtc, payment.Status AS PaymentStatus,
+               latestPv.Status AS PaymentVerificationStatus,
+               latestPv.RejectionReason AS PaymentRejectionReason,
                c.ImagePath, c.IsElectricVehicle
         FROM dbo.CarInquiries AS i
         INNER JOIN dbo.CarListings AS c ON c.Id = i.CarListingId
         INNER JOIN dbo.AspNetUsers AS b ON b.Id = i.BuyerId
         LEFT JOIN dbo.AspNetUsers AS inspector ON inspector.Id = i.InspectorId
         LEFT JOIN dbo.InspectionPayments AS payment ON payment.CarInquiryId = i.Id
+        OUTER APPLY (
+            SELECT TOP (1) pv.Status, pv.RejectionReason
+            FROM dbo.PaymentVerifications AS pv
+            WHERE pv.CarInquiryId = i.Id
+            ORDER BY pv.SubmittedAtUtc DESC, pv.Id DESC
+        ) AS latestPv
         """;
 
     public async Task<IReadOnlyList<InquiryViewModel>> GetBuyerInquiriesAsync(
@@ -128,7 +136,9 @@ public class InquiryRepository(ApplicationDbContext dbContext) : IInquiryReposit
         var affected = await dbContext.CarInquiries
             .Where(inquiry => inquiry.Id == inquiryId
                 && inquiry.Status == "Pending"
-                && inquiry.InspectorId == null)
+                && inquiry.InspectorId == null
+                && inquiry.RequestType != "Buyer"
+                && inquiry.RequestType != "Seller")
             .ExecuteUpdateAsync(updates => updates
                 .SetProperty(inquiry => inquiry.InspectorId, inspectorId)
                 .SetProperty(inquiry => inquiry.Status, "In Progress"), cancellationToken);
@@ -158,7 +168,7 @@ public class InquiryRepository(ApplicationDbContext dbContext) : IInquiryReposit
             && item.Status != "SellerRejected" && item.Status != "Expired", cancellationToken);
 
     public async Task<int> CreateSellerInspectionRequestAsync(
-        CarInquiry request, decimal sellerPayment, CancellationToken cancellationToken = default)
+        CarInquiry request, CancellationToken cancellationToken = default)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(
             System.Data.IsolationLevel.Serializable, cancellationToken);
@@ -170,18 +180,7 @@ public class InquiryRepository(ApplicationDbContext dbContext) : IInquiryReposit
             return 0;
 
         var now = DateTime.UtcNow;
-        request.PaidAtUtc = now;
         dbContext.CarInquiries.Add(request);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        dbContext.InspectionPayments.Add(new InspectionPayment
-        {
-            CarInquiryId = request.Id,
-            Amount = sellerPayment,
-            Status = "Successful",
-            PaymentMethod = "Simulated",
-            CreatedAtUtc = now,
-            SettledAtUtc = now
-        });
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return request.Id;
@@ -242,38 +241,6 @@ public class InquiryRepository(ApplicationDbContext dbContext) : IInquiryReposit
         catch (DbUpdateConcurrencyException) { return false; }
     }
 
-    public async Task<bool> PayBuyerInspectionAsync(
-        int inquiryId, string buyerId, CancellationToken cancellationToken = default)
-    {
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
-        var request = await dbContext.CarInquiries.FirstOrDefaultAsync(item => item.Id == inquiryId
-            && item.BuyerId == buyerId && item.RequestType == "Buyer"
-            && item.Status == "AwaitingPayment" && item.InspectorId != null
-            && item.AppointmentAtUtc != null, cancellationToken);
-        if (request is null)
-            return false;
-
-        var now = DateTime.UtcNow;
-        dbContext.InspectionPayments.Add(new InspectionPayment
-        {
-            CarInquiryId = request.Id,
-            Amount = request.InspectionFee,
-            Status = "Successful",
-            PaymentMethod = "Simulated",
-            CreatedAtUtc = now,
-            SettledAtUtc = now
-        });
-        request.PaidAtUtc = now;
-        request.Status = "Scheduled";
-        try
-        {
-            await dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return true;
-        }
-        catch (DbUpdateConcurrencyException) { return false; }
-    }
-
     public async Task<bool> CancelBuyerInspectionAsync(
         int inquiryId, string buyerId, string reason, CancellationToken cancellationToken = default)
     {
@@ -291,13 +258,21 @@ public class InquiryRepository(ApplicationDbContext dbContext) : IInquiryReposit
         var openReschedules = await dbContext.InspectionReschedules.Where(item => item.CarInquiryId == request.Id
             && (item.Status == "PendingSellerConfirmation" || item.Status == "AwaitingAdminConfirmation")).ToListAsync(cancellationToken);
         foreach (var reschedule in openReschedules) reschedule.Status = "CancelledByBuyer";
+        var pendingVerifications = await dbContext.PaymentVerifications.Where(item => item.CarInquiryId == request.Id
+            && item.Status == "AwaitingVerification").ToListAsync(cancellationToken);
+        foreach (var verification in pendingVerifications)
+        {
+            verification.Status = "Cancelled";
+            verification.ReviewedAtUtc = now;
+            verification.RejectionReason = "Inspection request cancelled by buyer before payment verification.";
+        }
         request.CancellationActorId = buyerId;
         request.CancellationReason = reason.Trim();
         if (payment is not null)
         {
             request.RefundAmount = payment.Amount;
             request.RefundStatus = "RefundPending";
-            request.RefundReason = "Full simulated refund for cancellation before inspection began.";
+            request.RefundReason = "Full refund for cancellation before inspection began.";
             dbContext.InspectionRefunds.Add(new InspectionRefund
             {
                 CarInquiryId = request.Id,
@@ -339,13 +314,21 @@ public class InquiryRepository(ApplicationDbContext dbContext) : IInquiryReposit
         var openReschedules = await dbContext.InspectionReschedules.Where(item => item.CarInquiryId == request.Id
             && (item.Status == "PendingSellerConfirmation" || item.Status == "AwaitingAdminConfirmation")).ToListAsync(cancellationToken);
         foreach (var reschedule in openReschedules) reschedule.Status = "CancelledBySeller";
+        var pendingVerifications = await dbContext.PaymentVerifications.Where(item => item.CarInquiryId == request.Id
+            && item.Status == "AwaitingVerification").ToListAsync(cancellationToken);
+        foreach (var verification in pendingVerifications)
+        {
+            verification.Status = "Cancelled";
+            verification.ReviewedAtUtc = now;
+            verification.RejectionReason = "Inspection request cancelled by seller before payment verification.";
+        }
         request.CancellationActorId = sellerId;
         request.CancellationReason = reason.Trim();
         if (payment is not null)
         {
             request.RefundAmount = payment.Amount;
             request.RefundStatus = "RefundPending";
-            request.RefundReason = "Full simulated refund for seller cancellation before inspection began.";
+            request.RefundReason = "Full refund for seller cancellation before inspection began.";
             dbContext.InspectionRefunds.Add(new InspectionRefund
             {
                 CarInquiryId = request.Id,

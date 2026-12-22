@@ -11,7 +11,7 @@ public class InspectionPayment
     [Required, MaxLength(20)]
     public string Status { get; set; } = "Successful";
     [Required, MaxLength(30)]
-    public string PaymentMethod { get; set; } = "Simulated";
+    public string PaymentMethod { get; set; } = string.Empty;
     public decimal Amount { get; set; }
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? SettledAtUtc { get; set; }

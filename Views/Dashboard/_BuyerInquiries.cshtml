@@ -27,10 +27,29 @@ else
                         }
                         @if (inquiry.Status == "AwaitingPayment")
                         {
-                            <form asp-controller="Dashboard" asp-action="PayInspection" method="post" class="mt-2">
-                                @Html.AntiForgeryToken()<input type="hidden" name="inquiryId" value="@inquiry.Id" />
-                                <button class="btn btn-sm btn-primary" type="submit">Record simulated payment</button>
-                            </form>
+                            @if (inquiry.PaymentVerificationStatus == "AwaitingVerification")
+                            {
+                                <div class="mt-2">
+                                    <span class="badge text-bg-info">Awaiting Verification</span>
+                                    <a class="btn btn-sm btn-outline-primary ms-1" asp-controller="Payments" asp-action="History">Payment status</a>
+                                </div>
+                            }
+                            else
+                            {
+                                @if (inquiry.PaymentVerificationStatus == "Rejected")
+                                {
+                                    <div class="small text-danger mt-1">Payment rejected: @inquiry.PaymentRejectionReason</div>
+                                }
+                                <form asp-controller="Payments" asp-action="SubmitInspection" method="get" class="mt-2">
+                                    <input type="hidden" name="inquiryId" value="@inquiry.Id" />
+                                    <button class="btn btn-sm btn-primary" type="submit">@(inquiry.PaymentVerificationStatus == "Rejected" ? "Resubmit Payment Receipt" : "Payment Details")</button>
+                                </form>
+                            }
+                        }
+                        @if (inquiry.Status == "Expired")
+                        {
+                            <div class="small text-muted mt-1">The seller did not respond within 3 days. No payment is required.</div>
+                            <a class="btn btn-sm btn-outline-primary mt-1" asp-controller="Home" asp-action="VehicleDetails" asp-route-id="@inquiry.CarListingId" asp-fragment="inline-inspection-request">Request Inspection Again</a>
                         }
                         @if (inquiry.Status is "AwaitingSellerDecision" or "AwaitingInspectorAssignment" or "AwaitingPayment" or "Scheduled" or "ReschedulePendingSeller" or "RescheduleAwaitingAdmin")
                         {

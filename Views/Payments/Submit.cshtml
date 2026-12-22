@@ -1,0 +1,91 @@
+@model AutoVerifyMVC.Models.PaymentSubmissionViewModel
+@{
+    ViewData["Title"] = "Payment instructions";
+}
+<main class="container py-5" style="max-width: 850px">
+    <h1 class="h2">Payment Instructions</h1>
+    <p class="text-muted">Service: @Model.ServiceName</p>
+    <div class="alert alert-primary"><strong>Exact payable amount: PKR @Model.Amount.ToString("N0")</strong></div>
+    @if (TempData["PaymentMessage"] is string message) { <div class="alert alert-success" role="status">@message</div> }
+    @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage)) { <div class="alert alert-danger" role="alert">@Model.ErrorMessage</div> }
+
+    @if (Model.Methods.Count == 0)
+    {
+        <div class="alert alert-info">Payment methods are not available yet. Please contact AutoVerify support before making a transfer.</div>
+    }
+    else
+    {
+        <form asp-action="SubmitReceipt" method="post" enctype="multipart/form-data" class="card mb-4"><div class="card-body">
+            @Html.AntiForgeryToken()
+            <h2 class="h5">Payment Details</h2>
+            <input type="hidden" name="CarInquiryId" value="@Model.CarInquiryId" />
+            <input type="hidden" name="ListingPromotionId" value="@Model.ListingPromotionId" />
+            <div class="mb-3"><label class="form-label" for="payment-method">Select Payment Method</label><select class="form-select" id="payment-method" name="PaymentMethodCode" required><option value="">Choose a method</option>@foreach (var method in Model.Methods) { <option value="@method.Code" selected="@(Model.SelectedPaymentMethodCode == method.Code)">@method.DisplayName</option> }</select></div>
+            @foreach (var method in Model.Methods)
+            {
+                <section class="card bg-light mb-3 payment-method-details" data-method-details="@method.Code" hidden aria-live="polite">
+                    <div class="card-body">
+                        <h3 class="h6">@method.DisplayName payment instructions</h3>
+                        <dl class="row mb-2">
+                            <dt class="col-sm-4">Official account title</dt><dd class="col-sm-8">@method.AccountTitle</dd>
+                            <dt class="col-sm-4">Account number or IBAN</dt><dd class="col-sm-8"><span data-account-number>@method.AccountIdentifier</span> <button class="btn btn-sm btn-outline-secondary ms-2" type="button" data-copy-account="@method.Code">Copy account number</button></dd>
+                        </dl>
+                        <p class="mb-0" style="white-space:pre-wrap">@method.Instructions</p>
+                    </div>
+                </section>
+            }
+            <p class="small text-muted" id="copy-account-status" aria-live="polite"></p>
+            @if (Model.CanSubmit)
+            {
+                <div class="mb-3"><label class="form-label" for="transaction-reference">Transaction Reference Number</label><input class="form-control" id="transaction-reference" name="TransactionReference" maxlength="100" required /></div>
+                <div class="mb-3"><label class="form-label" for="receipt-file">Upload Payment Receipt</label><input class="form-control" id="receipt-file" name="Receipt" type="file" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" required /><div class="form-text">JPG, JPEG, PNG, or PDF, up to 10 MB.</div></div>
+                <button class="btn btn-primary" type="submit">Submit for Verification</button>
+            }
+            else
+            {
+                <div class="alert alert-info mb-0">This service cannot accept another receipt now. Check its verification status below.</div>
+            }
+        </div></form>
+    }
+
+    @if (Model.RecentSubmissions.Count > 0)
+    {
+        <section class="mt-4"><h2 class="h5">Payment Verification Status</h2>
+            @foreach (var payment in Model.RecentSubmissions)
+            {
+                <div class="card mb-2"><div class="card-body"><strong>@payment.StatusLabel</strong> · PKR @payment.Amount.ToString("N0") · @payment.PaymentMethodDisplayName · @AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(payment.SubmittedAtUtc).ToString("MMM d, yyyy h:mm tt")
+                    @if (!string.IsNullOrWhiteSpace(payment.RejectionReason)) { <div class="text-danger mt-1">Rejection reason: @payment.RejectionReason</div> }
+                </div></div>
+            }
+        </section>
+    }
+</main>
+
+@section Scripts {
+    <script nonce="@(Context.Items["CspNonce"])">
+        (() => {
+            const select = document.getElementById('payment-method');
+            const panels = document.querySelectorAll('[data-method-details]');
+            const status = document.getElementById('copy-account-status');
+            if (!select) return;
+
+            const updateDetails = () => panels.forEach(panel => {
+                panel.hidden = panel.dataset.methodDetails !== select.value;
+            });
+            select.addEventListener('change', updateDetails);
+            updateDetails();
+
+            document.querySelectorAll('[data-copy-account]').forEach(button => button.addEventListener('click', async () => {
+                const panel = button.closest('[data-method-details]');
+                const account = panel?.querySelector('[data-account-number]')?.textContent?.trim();
+                if (!account) return;
+                try {
+                    await navigator.clipboard.writeText(account);
+                    status.textContent = 'Account number copied.';
+                } catch {
+                    status.textContent = 'Copy is unavailable in this browser. Select and copy the account number.';
+                }
+            }));
+        })();
+    </script>
+}

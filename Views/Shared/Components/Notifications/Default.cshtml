@@ -8,22 +8,20 @@
         {
             <li><span class="dropdown-item-text text-muted">No notifications yet.</span></li>
         }
-        else
+        @foreach (var item in Model.Latest)
         {
-            foreach (var item in Model.Latest)
-            {
-                <li><span class="dropdown-item-text small">@item.Message<br /><time class="text-muted" datetime="@item.CreatedAtUtc.ToString("O")">@item.CreatedAtUtc.ToLocalTime().ToString("g")</time></span></li>
-            }
+            <li><span class="dropdown-item-text small @(item.ReadAtUtc is null ? "fw-semibold" : "")">@item.Message<br /><time class="text-muted fw-normal" datetime="@item.CreatedAtUtc.ToString("O")">@AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(item.CreatedAtUtc).ToString("MMM d, h:mm tt")</time></span></li>
         }
-        @if (Model.UnreadCount > 0)
-        {
-            <li><hr class="dropdown-divider" /></li>
-            <li>
-                <form asp-controller="Notifications" asp-action="MarkAllRead" method="post" class="px-3 py-1">
+        <li><hr class="dropdown-divider" /></li>
+        <li class="d-flex justify-content-between align-items-center px-3 py-1 gap-2">
+            <a class="btn btn-sm btn-link p-0" asp-controller="Notifications" asp-action="Index">View all</a>
+            @if (Model.UnreadCount > 0)
+            {
+                <form asp-controller="Notifications" asp-action="MarkAllRead" method="post" class="m-0">
                     @Html.AntiForgeryToken()
                     <button class="btn btn-sm btn-link p-0" type="submit">Mark all as read</button>
                 </form>
-            </li>
-        }
+            }
+        </li>
     </ul>
 </li>

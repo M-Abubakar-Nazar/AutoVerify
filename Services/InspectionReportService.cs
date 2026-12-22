@@ -132,6 +132,52 @@ public sealed class InspectionReportService(
             .Include(item => item.CarInquiry).ThenInclude(item => item.Buyer)
             .Include(item => item.Images).OrderBy(item => item.SubmittedAtUtc).ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<InspectionReport>> GetPublishedAsync(CancellationToken cancellationToken = default) =>
+        await db.InspectionReports.AsNoTracking().Where(item => item.Status == "Published")
+            .Include(item => item.CarInquiry).ThenInclude(item => item.CarListing)
+            .Include(item => item.Inspector)
+            .OrderByDescending(item => item.InspectionDateUtc).ThenByDescending(item => item.Version)
+            .Take(50).ToListAsync(cancellationToken);
+
+    public async Task<(bool Succeeded, string Message)> RestrictPublishedAsync(
+        int reportId, string adminId, string reason, CancellationToken cancellationToken = default)
+    {
+        var trimmedReason = reason?.Trim();
+        if (string.IsNullOrWhiteSpace(trimmedReason))
+            return (false, "Enter a reason for restricting this published report.");
+        if (trimmedReason.Length > 500)
+            return (false, "The restriction reason must be 500 characters or fewer.");
+
+        var report = await db.InspectionReports.Include(item => item.CarInquiry).ThenInclude(item => item.CarListing)
+            .FirstOrDefaultAsync(item => item.Id == reportId && item.Status == "Published", cancellationToken);
+        if (report is null)
+            return (false, "Only a currently published inspection report can be restricted.");
+
+        var now = DateTime.UtcNow;
+        report.Status = "Restricted";
+        report.ReviewedAtUtc = now;
+        report.ReviewedById = adminId;
+        report.ReviewNotes = trimmedReason;
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return (false, "This report was updated concurrently. Refresh and try again.");
+        }
+
+        await audit.RecordAsync("InspectionReportRestricted", "Succeeded", adminId, "InspectionReport",
+            report.Id.ToString(), details: trimmedReason, cancellationToken: cancellationToken);
+
+        var message = $"Published inspection report #{report.Id} (version {report.Version}) was restricted by an administrator.";
+        await notifications.SendAsync(report.CarInquiry.BuyerId, "InspectionReportRestricted", message, "InspectionReport", report.Id, cancellationToken);
+        if (!string.IsNullOrEmpty(report.CarInquiry.CarListing.SellerId))
+            await notifications.SendAsync(report.CarInquiry.CarListing.SellerId, "InspectionReportRestricted", message, "InspectionReport", report.Id, cancellationToken);
+        await notifications.SendAsync(report.InspectorId, "InspectionReportRestricted", message, "InspectionReport", report.Id, cancellationToken);
+        return (true, "Published report restricted and hidden from vehicle viewers. Historical version and audit record were retained.");
+    }
+
     public async Task<(bool Succeeded, string Message)> ReviewAsync(
         int reportId, string adminId, bool publish, string? notes, CancellationToken cancellationToken = default)
     {

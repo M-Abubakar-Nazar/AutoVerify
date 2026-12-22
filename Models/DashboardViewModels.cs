@@ -1,3 +1,5 @@
+using AutoVerifyMVC.Services;
+
 namespace AutoVerifyMVC.Models;
 
 public class CarListingViewModel
@@ -26,6 +28,7 @@ public class CarListingViewModel
     public string? SellerId { get; set; }
     public bool IsSeedData { get; set; }
     public bool IsPromotionActive { get; set; }
+    public bool IsManagedSale { get; set; }
     public DateTime? PromotionEndsAtUtc { get; set; }
     public bool IsFavorite { get; set; }
     public IReadOnlyList<string> GalleryImagePaths { get; set; } = [];
@@ -56,6 +59,9 @@ public sealed class CarSearchFilters
     public string? FuelType { get; set; }
     public string? Transmission { get; set; }
     public bool? IsImported { get; set; }
+    public string? BodyType { get; set; }
+    public bool? IsFourWheelDrive { get; set; }
+    public string? SortBy { get; set; }
 }
 
 public class VehicleDetailsViewModel
@@ -65,6 +71,9 @@ public class VehicleDetailsViewModel
     public IReadOnlyList<CarInquiry> LegacyPublishedReports { get; set; } = [];
     public bool CanViewReports { get; set; }
     public IReadOnlyList<CarListingImage> ListingImages { get; set; } = [];
+    public decimal? EstimatedInspectionFee { get; set; }
+    public string? EstimatedInspectionCategory { get; set; }
+    public bool HasActiveBuyerRequest { get; set; }
 }
 
 public class CarStatusViewModel
@@ -96,9 +105,12 @@ public class InquiryViewModel
     public DateTime? CompletedAtUtc { get; set; }
     public string RequestType { get; set; } = "Buyer";
     public decimal InspectionFee { get; set; }
+    public decimal SellerPayment => InspectionFeeCalculator.CalculateSellerPayment(InspectionFee);
     public decimal CompanyConcession { get; set; }
     public string? FeeCategory { get; set; }
     public string? PaymentStatus { get; set; }
+    public string? PaymentVerificationStatus { get; set; }
+    public string? PaymentRejectionReason { get; set; }
     public DateTime? AppointmentAtUtc { get; set; }
     public DateTime? PaidAtUtc { get; set; }
     public DateTime? SellerDecisionDueAtUtc { get; set; }
@@ -179,6 +191,7 @@ public class AdminDashboardViewModel
 {
     public string UserSearch { get; set; } = string.Empty;
     public int TotalUsers { get; set; }
+    public int ActiveUsers { get; set; }
     public int BuyerCount { get; set; }
     public int SellerCount { get; set; }
     public int InspectorCount { get; set; }
@@ -195,8 +208,10 @@ public class AdminDashboardViewModel
     public IReadOnlyList<AdminPromotionRowViewModel> Promotions { get; set; } = [];
     public IReadOnlyList<ManagedSaleCase> ManagedSaleCases { get; set; } = [];
     public IReadOnlyList<InspectionReport> SubmittedReports { get; set; } = [];
+    public IReadOnlyList<InspectionReport> PublishedReports { get; set; } = [];
     public IReadOnlyList<InspectionRefund> PendingRefunds { get; set; } = [];
     public IReadOnlyList<InspectionReschedule> PendingReschedules { get; set; } = [];
+    public IReadOnlyList<AccountDeletionRequest> PendingAccountDeletions { get; set; } = [];
     public IReadOnlyList<AdminInspectorOptionViewModel> InspectorOptions { get; set; } = [];
 }
 
@@ -213,6 +228,7 @@ public class AdminPromotionRowViewModel
     public string SellerName { get; set; } = string.Empty;
     public decimal Fee { get; set; }
     public DateTime EndsAtUtc { get; set; }
+    public DateTime? ReminderSentAtUtc { get; set; }
     public string PaymentStatus { get; set; } = string.Empty;
 }
 
@@ -223,6 +239,22 @@ public class AdminUserRowViewModel
     public string Email { get; set; } = string.Empty;
     public string Roles { get; set; } = string.Empty;
     public bool IsSuspended { get; set; }
+}
+
+public sealed class AdminAccountCountsViewModel
+{
+    public int TotalUsers { get; set; }
+    public int ActiveUsers { get; set; }
+    public int BuyerCount { get; set; }
+    public int SellerCount { get; set; }
+    public int InspectorCount { get; set; }
+    public int AdministratorCount { get; set; }
+}
+
+public sealed class AccountDeletionRequestViewModel
+{
+    [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.StringLength(1000, MinimumLength = 10)]
+    public string Reason { get; set; } = string.Empty;
 }
 
 public class AdminInquiryRowViewModel
@@ -238,6 +270,8 @@ public class AdminInquiryRowViewModel
     public decimal InspectionFee { get; set; }
     public decimal CompanyConcession { get; set; }
     public string? PaymentStatus { get; set; }
+    public string? PaymentVerificationStatus { get; set; }
+    public string? PaymentRejectionReason { get; set; }
     public DateTime? PreferredDate1AtUtc { get; set; }
     public DateTime? PreferredDate2AtUtc { get; set; }
 }
@@ -272,6 +306,7 @@ public class BuyerDashboardViewModel
     public IReadOnlyList<CarListingViewModel> Cars { get; set; } = [];
     public IReadOnlyList<InquiryViewModel> Inquiries { get; set; } = [];
     public IReadOnlyList<CarListingViewModel> FavoriteCars { get; set; } = [];
+    public AccountDeletionRequest? LatestDeletionRequest { get; set; }
     public int PendingInquiries => Inquiries.Count(inquiry => inquiry.Status == "Pending");
     public int TotalInquiries => Inquiries.Count;
 }
@@ -320,6 +355,7 @@ public class SellerDashboardViewModel
     public int PendingInquiries { get; set; }
     public IReadOnlyList<ManagedSaleCase> ManagedSaleCases { get; set; } = [];
     public IReadOnlyList<InspectionReschedule> PendingReschedules { get; set; } = [];
+    public AccountDeletionRequest? LatestDeletionRequest { get; set; }
 }
 
 public class CreateCarListingViewModel

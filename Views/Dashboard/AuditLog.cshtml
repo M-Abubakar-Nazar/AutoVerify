@@ -1,0 +1,81 @@
+@model IReadOnlyList<AutoVerifyMVC.Models.SecurityAuditEvent>
+@{
+    ViewData["Title"] = "Security audit log";
+    var eventType = ViewData["EventType"] as string ?? string.Empty;
+    var outcome = ViewData["Outcome"] as string ?? string.Empty;
+}
+
+<main class="container py-5">
+    <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
+        <div>
+            <p class="text-uppercase small fw-bold text-primary mb-1">Administration</p>
+            <h1 class="h2 mb-1">Security &amp; workflow audit log</h1>
+            <p class="text-muted mb-0">Read-only history of the latest @Model.Count recorded events (up to 200).</p>
+        </div>
+        <a class="btn btn-outline-secondary btn-sm" asp-controller="Dashboard" asp-action="Admin">← Back to admin dashboard</a>
+    </div>
+
+    <form asp-action="AuditLog" method="get" class="row g-2 mb-4 align-items-end">
+        <div class="col-sm-6 col-md-4">
+            <label class="form-label small" for="audit-event-type">Event type contains</label>
+            <input id="audit-event-type" name="eventType" value="@eventType" class="form-control form-control-sm" placeholder="e.g. Payment, Inspection, Login" />
+        </div>
+        <div class="col-sm-4 col-md-3">
+            <label class="form-label small" for="audit-outcome">Outcome</label>
+            <select id="audit-outcome" name="outcome" class="form-select form-select-sm">
+                <option value="">Any outcome</option>
+                <option value="Succeeded" selected="@(outcome == "Succeeded")">Succeeded</option>
+                <option value="Failed" selected="@(outcome == "Failed")">Failed</option>
+                <option value="LockedOut" selected="@(outcome == "LockedOut")">LockedOut</option>
+                <option value="Denied" selected="@(outcome == "Denied")">Denied</option>
+                <option value="Delivered" selected="@(outcome == "Delivered")">Delivered</option>
+                <option value="NotDelivered" selected="@(outcome == "NotDelivered")">NotDelivered</option>
+            </select>
+        </div>
+        <div class="col-auto">
+            <button class="btn btn-primary btn-sm" type="submit">Filter</button>
+            <a class="btn btn-outline-secondary btn-sm" asp-action="AuditLog">Clear</a>
+        </div>
+    </form>
+
+    @if (Model.Count == 0)
+    {
+        <div class="alert alert-light border">No audit events match the current filters.</div>
+    }
+    else
+    {
+        <div class="table-responsive shadow-sm rounded border">
+            <table class="table table-sm table-striped align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th scope="col">Time (PKT)</th>
+                        <th scope="col">Event</th>
+                        <th scope="col">Outcome</th>
+                        <th scope="col">Actor</th>
+                        <th scope="col">Target</th>
+                        <th scope="col">Details</th>
+                    </tr>
+                </thead>
+                <tbody>
+                @foreach (var item in Model)
+                {
+                    var badge = item.Outcome switch
+                    {
+                        "Succeeded" or "Delivered" => "text-bg-success",
+                        "Failed" or "Denied" or "LockedOut" => "text-bg-danger",
+                        _ => "text-bg-secondary"
+                    };
+                    <tr>
+                        <td class="text-nowrap small">@AutoVerifyMVC.Services.PakistanTime.ToPakistanTime(item.CreatedAtUtc).ToString("MMM d, yyyy h:mm tt")</td>
+                        <td class="small fw-semibold">@item.EventType</td>
+                        <td><span class="badge @badge">@item.Outcome</span></td>
+                        <td class="small text-muted">@(string.IsNullOrWhiteSpace(item.ActorId) ? "System" : item.ActorId)</td>
+                        <td class="small">@item.RelatedType @if (!string.IsNullOrWhiteSpace(item.RelatedId)) { <span>#@item.RelatedId</span> }</td>
+                        <td class="small">@item.Details</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+</main>

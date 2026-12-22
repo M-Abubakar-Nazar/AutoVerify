@@ -1,6 +1,74 @@
-﻿@* @{
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+@{
     ViewData["Title"] = "Privacy Policy";
+    ViewData["Description"] = "Learn how AutoVerify collects, uses, stores, and protects your account, listing, inspection, and payment verification information.";
+    var supportEmail = Configuration["SiteContact:SupportEmail"];
+    var supportPhone = Configuration["SiteContact:SupportPhone"];
+    var officeAddress = Configuration["SiteContact:OfficeAddress"];
 }
-<h1>@ViewData["Title"]</h1>
 
-<p>Use this page to detail your site's privacy policy.</p> *@
+<main class="container py-5" style="max-width: 860px;">
+    <p class="text-uppercase small fw-bold text-primary mb-1">Legal &amp; privacy</p>
+    <h1 class="h2 fw-bold mb-2">Privacy Policy</h1>
+    <p class="text-muted small mb-4">Last updated: December 20, 2026</p>
+
+    <div class="alert alert-warning" role="note">
+        <strong>Owner Review Required:</strong> Legal entity name, governing jurisdiction, data-retention timelines, and official support contact details must be confirmed by the platform owner before public launch.
+    </div>
+
+    <section class="mb-4">
+        <h2 class="h5 fw-bold">1. Information we collect</h2>
+        <p>When you use AutoVerify, we collect only the information needed to operate the marketplace and inspection workflow:</p>
+        <ul>
+            <li><strong>Account details:</strong> Full name, email address, hashed password, assigned roles (Buyer, Seller, Inspector, Administrator), and optional two-factor authenticator configuration.</li>
+            <li><strong>Seller profile details:</strong> Phone number when you register as a Seller or activate Seller capability.</li>
+            <li><strong>Vehicle listings &amp; photos:</strong> Vehicle specifications, pricing, location, descriptions, and uploaded vehicle photographs.</li>
+            <li><strong>Inspection requests &amp; reports:</strong> Preferred inspection dates, request notes, inspector observations, checklist ratings, and inspection photographs.</li>
+            <li><strong>Messaging:</strong> Private messages exchanged between buyers and sellers regarding a listing.</li>
+            <li><strong>Manual payment verification:</strong> Selected payment method, transaction reference number, and uploaded payment receipt files (JPG, PNG, or PDF).</li>
+            <li><strong>Security &amp; audit logs:</strong> Sign-in, authorization, listing, inspection, and administrative action audit records.</li>
+        </ul>
+    </section>
+
+    <section class="mb-4">
+        <h2 class="h5 fw-bold">2. How we use your information</h2>
+        <ul>
+            <li>To create and secure your account, verify email ownership, and enforce role-based access controls.</li>
+            <li>To display public vehicle listings and allow authenticated users to request inspections, message sellers, and review published inspection reports.</li>
+            <li>To coordinate inspector assignments, verify manual payment receipts, and manage optional Sell It For Me cases.</li>
+            <li>To send transactional notifications (in-app and via configured SMTP email) about requests, inspections, and payment reviews.</li>
+        </ul>
+    </section>
+
+    <section class="mb-4">
+        <h2 class="h5 fw-bold">3. Essential cookies only</h2>
+        <p>
+            AutoVerify uses strictly necessary cookies for authentication, anti-forgery (CSRF) protection, and server-side session state (such as workspace selection).
+            AutoVerify does not currently run third-party advertising trackers or non-essential analytics scripts.
+        </p>
+    </section>
+
+    <section class="mb-4">
+        <h2 class="h5 fw-bold">4. Account closure &amp; data retention</h2>
+        <p>
+            Buyers and Sellers may request account deletion from their dashboard. Account closure is reviewed by an Administrator; upon approval, sign-in is disabled and profile fields are anonymized while transaction and security audit records are retained as required for platform integrity.
+            <em>[Owner Review Required: Specify statutory retention periods applicable to your jurisdiction.]</em>
+        </p>
+    </section>
+
+    <section class="mb-4">
+        <h2 class="h5 fw-bold">5. Contact</h2>
+        @if (!string.IsNullOrWhiteSpace(supportEmail) || !string.IsNullOrWhiteSpace(supportPhone) || !string.IsNullOrWhiteSpace(officeAddress))
+        {
+            <ul class="list-unstyled mb-0">
+                @if (!string.IsNullOrWhiteSpace(supportEmail)) { <li><strong>Support email:</strong> <a href="mailto:@supportEmail">@supportEmail</a></li> }
+                @if (!string.IsNullOrWhiteSpace(supportPhone)) { <li><strong>Support phone:</strong> @supportPhone</li> }
+                @if (!string.IsNullOrWhiteSpace(officeAddress)) { <li><strong>Office address:</strong> @officeAddress</li> }
+            </ul>
+        }
+        else
+        {
+            <p class="text-muted mb-0">Official support contact details are pending configuration by the platform owner.</p>
+        }
+    </section>
+</main>

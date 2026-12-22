@@ -19,7 +19,11 @@
         <div class="col-md-3"><label asp-for="Listing.MileageKm" class="form-label"></label><input asp-for="Listing.MileageKm" class="form-control" /></div>
         <div class="col-md-4"><label asp-for="Listing.EngineCapacityCc" class="form-label"></label><input asp-for="Listing.EngineCapacityCc" class="form-control" type="number" min="1" max="10000" /></div>
         <div class="col-md-4"><label asp-for="Listing.Location" class="form-label"></label><input asp-for="Listing.Location" class="form-control" /></div>
-        <div class="col-md-4"><label asp-for="Listing.BodyType" class="form-label"></label><input asp-for="Listing.BodyType" class="form-control" /></div>
+        @{
+            var bodyTypes = new[] { "Sedan", "Hatchback", "SUV", "Crossover", "Pickup", "Van", "Coupe", "Wagon", "Other" };
+            var currentBodyType = Model.Listing.BodyType;
+        }
+        <div class="col-md-4"><label asp-for="Listing.BodyType" class="form-label"></label><select asp-for="Listing.BodyType" class="form-select"><option value="">Select body type</option>@if (!string.IsNullOrWhiteSpace(currentBodyType) && !bodyTypes.Contains(currentBodyType, StringComparer.OrdinalIgnoreCase)) { <option value="@currentBodyType" selected>@currentBodyType</option> }@foreach (var bodyType in bodyTypes) { <option value="@bodyType">@bodyType</option> }</select><span asp-validation-for="Listing.BodyType" class="text-danger"></span></div>
         <div class="col-md-4"><label asp-for="Listing.Engine" class="form-label"></label><input asp-for="Listing.Engine" class="form-control" /></div>
         <div class="col-md-4"><label asp-for="Listing.Transmission" class="form-label"></label><input asp-for="Listing.Transmission" class="form-control" /></div>
         <div class="col-md-4"><label asp-for="Listing.FuelType" class="form-label"></label><select asp-for="Listing.FuelType" class="form-select"><option>Petrol</option><option>Diesel</option><option>Hybrid</option><option>Electric</option><option>LPG</option><option>Other</option></select></div>

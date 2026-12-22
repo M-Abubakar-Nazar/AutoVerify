@@ -1,6 +1,7 @@
 @model AutoVerifyMVC.Models.CarListingPageViewModel
 @{
-    ViewData["Title"] = "Home";
+    ViewData["Title"] = "Used Car Marketplace & Independent Inspections";
+    ViewData["Description"] = "Browse used cars, compare verified specifications, and request independent vehicle inspections on AutoVerify.";
 }
 
 <main>
@@ -12,15 +13,22 @@
                     <h1 class="display-4 mb-3">Find your next car with <span class="text-primary">more confidence.</span></h1>
                     <p class="lead mb-4">Explore used cars, connect with sellers and request an independent vehicle inspection through one organized platform.</p>
                     <div class="d-flex flex-wrap gap-2">
-                        <a href="#featured-cars" class="btn btn-primary btn-lg px-4">Explore cars</a>
-                        <a class="btn btn-outline-light btn-lg px-4" asp-controller="Account" asp-action="Signup">Get started</a>
+                        <a href="#featured-cars" class="btn btn-primary btn-lg px-4 fw-semibold">Browse verified cars</a>
+                        @if (User.Identity?.IsAuthenticated == true)
+                        {
+                            <a class="btn btn-outline-light btn-lg px-4 fw-semibold" asp-controller="Dashboard" asp-action="Index">Go to dashboard</a>
+                        }
+                        else
+                        {
+                            <a class="btn btn-outline-light btn-lg px-4 fw-semibold" asp-controller="Account" asp-action="Signup">Get started free</a>
+                        }
                     </div>
                     <div class="d-flex flex-wrap gap-4 mt-4 small text-secondary">
                         <span>✓ Independent inspections</span><span>✓ Clear vehicle details</span><span>✓ Simple process</span>
                     </div>
                 </div>
                 <div class="col-lg-5">
-                    <form id="home-search-form" class="p-3 rounded-4 search-widget">
+                    <form id="home-search-form" data-ajax="true" class="p-3 rounded-4 search-widget">
                         <div class="small text-uppercase mb-2 fw-semibold">Start your search</div>
                         <div class="bg-white text-dark rounded-3 p-3">
                             <label class="form-label" for="home-search-term">Make or model</label>
@@ -38,6 +46,9 @@
                                 <div class="col-6"><label class="form-label small" for="home-import">Assembly</label><select id="home-import" class="form-select" name="IsImported"><option value="">Any</option><option value="false">Local</option><option value="true">Imported</option></select></div>
                                 <div class="col-6"><label class="form-label small" for="home-cc-min">Engine CC from</label><input id="home-cc-min" class="form-control" name="MinimumEngineCc" type="number" min="1" max="10000" /></div>
                                 <div class="col-6"><label class="form-label small" for="home-cc-max">Engine CC to</label><input id="home-cc-max" class="form-control" name="MaximumEngineCc" type="number" min="1" max="10000" /></div>
+                                <div class="col-6"><label class="form-label small" for="home-body-type">Body type</label><select id="home-body-type" class="form-select" name="BodyType"><option value="">Any</option><option>Sedan</option><option>Hatchback</option><option>SUV</option><option>Crossover</option><option>Pickup</option><option>Van</option><option>Coupe</option><option>Wagon</option><option>Other</option></select></div>
+                                <div class="col-6"><label class="form-label small" for="home-4x4">Drivetrain</label><select id="home-4x4" class="form-select" name="IsFourWheelDrive"><option value="">Any</option><option value="true">4x4 / AWD only</option><option value="false">Standard only</option></select></div>
+                                <div class="col-12"><label class="form-label small" for="home-sort-by">Sort within priority</label><select id="home-sort-by" class="form-select" name="SortBy"><option value="newest">Newest first</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option><option value="year-desc">Model year: newest first</option><option value="mileage-asc">Mileage: lowest first</option></select></div>
                             </div>
                             <button class="btn btn-primary w-100 mt-3" type="submit">Search vehicles</button>
                             <div id="home-search-feedback" class="small text-danger mt-2" role="status"></div>
@@ -90,8 +101,11 @@
             const refreshButton = () => button.prop('hidden', results.find('.home-car-card').length === 0 || results.find('#home-car-page').attr('data-has-more') !== 'true');
             $('#home-search-form').on('submit', event => {
                 event.preventDefault(); $('#home-search-feedback').text(''); button.prop('disabled', true);
+                const searchBtn = $('#home-search-form button[type="submit"]');
+                const originalSearchText = searchBtn.text();
+                searchBtn.prop('disabled', true).text('Searching…');
                 $.get(searchUrl, filter()).done(html => { results.html(html); skip = results.find('.home-car-card').length; $('#home-result-count').text(`Showing ${skip} vehicles`); refreshButton(); })
-                    .fail(() => $('#home-search-feedback').text('Could not load vehicles.')).always(() => button.prop('disabled', false));
+                    .fail(() => $('#home-search-feedback').text('Could not load vehicles.')).always(() => { button.prop('disabled', false); searchBtn.prop('disabled', false).text(originalSearchText); });
             });
             $('#home-car-results').on('submit', '.js-favorite-form', function (event) {
                 event.preventDefault();
@@ -111,12 +125,18 @@
                   .always(() => button.prop('disabled', false).text('Show more cars'));
             });
             const badgeClass = s => s === 'Sold' ? 'text-bg-danger' : s === 'Unavailable' ? 'text-bg-secondary' : s === 'Reserved' ? 'text-bg-warning' : 'text-bg-success';
+            const isAuthenticatedBuyer = @((User.Identity?.IsAuthenticated == true && User.IsInRole("Buyer")).ToString().ToLowerInvariant());
+            const detailsUrlBase = '@Url.Action("VehicleDetails", "Home")';
+            const loginUrl = '@Url.Action("Login", "Account")';
             const syncStatuses = () => $.get(statusUrl).done(items => items.forEach(item => {
                 const badge = $(`[data-car-status-id="${item.id}"]`); if (!badge.length) return;
                 badge.text(item.status).removeClass('text-bg-danger text-bg-secondary text-bg-warning text-bg-success').addClass(badgeClass(item.status));
                 const slot = badge.closest('.home-car-card').find(`[data-request-slot="${item.id}"]`);
                 if (item.status !== 'Available') slot.empty();
-                else if (item.sellerId && !slot.find('a').length) slot.html(`<a class="btn btn-sm btn-outline-secondary" data-request-link="${item.id}" href="@Url.Action("Login", "Account")">Request inspection</a>`);
+                else if (item.sellerId && !slot.find('a').length) {
+                    const href = isAuthenticatedBuyer ? `${detailsUrlBase}/${item.id}#inline-inspection-request` : loginUrl;
+                    slot.html(`<a class="btn btn-sm btn-outline-secondary" data-request-link="${item.id}" href="${href}">Request inspection</a>`);
+                }
             }));
             refreshButton(); syncStatuses(); window.setInterval(syncStatuses, 10000);
         })();

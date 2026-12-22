@@ -1,0 +1,35 @@
+@model IReadOnlyList<AutoVerifyMVC.Models.PaymentMethodConfiguration>
+@{
+    ViewData["Title"] = "Payment method configuration";
+}
+<main class="container py-5">
+    <h1 class="h2">Payment Method Configuration</h1>
+    <p class="text-muted">Enter verified account information supplied by the authorized AutoVerify account owner. A method is shown to applicants only after it is enabled and all instructions are saved.</p>
+    @if (TempData["PaymentAdminMessage"] is string message) { <div class="alert alert-success" role="status">@message</div> }
+    @if (TempData["PaymentAdminError"] is string error) { <div class="alert alert-danger" role="alert">@error</div> }
+    @if (!Model.Any(m => m.IsEnabled && !string.IsNullOrWhiteSpace(m.AccountTitle) && !string.IsNullOrWhiteSpace(m.AccountIdentifier) && !string.IsNullOrWhiteSpace(m.Instructions)))
+    {
+        <div class="alert alert-warning" role="status">
+            <strong>Action required:</strong> No payment methods are currently enabled. Buyers and sellers cannot submit payment receipts until at least one method has Account Title, Account Number/IBAN, Payment Instructions, and <strong>Enabled</strong> checked.
+        </div>
+    }
+    <section class="card mb-4"><div class="card-body">
+        <h2 class="h5">Add Payment Method</h2>
+        <p class="small text-muted">New methods start disabled. Enter verified account details and enable the method when it is ready for customer use.</p>
+        <form asp-action="AddMethod" method="post" class="row g-2 align-items-end">
+            @Html.AntiForgeryToken()
+            <div class="col-md-6"><label class="form-label" for="new-payment-method">Payment method name</label><input class="form-control" id="new-payment-method" name="DisplayName" maxlength="30" minlength="3" required /></div>
+            <div class="col-auto"><button class="btn btn-outline-primary" type="submit">Add Payment Method</button></div>
+        </form>
+    </div></section>
+    @for (var index = 0; index < Model.Count; index++)
+    {
+        var method = Model[index];
+        <form asp-action="SaveMethod" method="post" class="card mb-3"><div class="card-body">
+            @Html.AntiForgeryToken()<input type="hidden" name="Code" value="@method.Code" />
+            <div class="d-flex justify-content-between align-items-center"><h2 class="h5">@method.DisplayName</h2><div class="form-check"><input class="form-check-input" type="checkbox" name="IsEnabled" value="true" checked="@method.IsEnabled" id="enabled-@index" /><label class="form-check-label" for="enabled-@index">Enabled</label></div></div>
+            <div class="row g-3"><div class="col-md-6"><label class="form-label" for="title-@index">Official account title</label><input class="form-control" id="title-@index" name="AccountTitle" maxlength="150" value="@method.AccountTitle" /></div><div class="col-md-6"><label class="form-label" for="account-@index">Account number or IBAN</label><input class="form-control" id="account-@index" name="AccountIdentifier" maxlength="200" value="@method.AccountIdentifier" /></div><div class="col-12"><label class="form-label" for="instructions-@index">Payment instructions</label><textarea class="form-control" id="instructions-@index" name="Instructions" maxlength="1000" rows="3">@method.Instructions</textarea></div></div>
+            <button class="btn btn-primary mt-3" type="submit">Save @method.DisplayName</button>
+        </div></form>
+    }
+</main>

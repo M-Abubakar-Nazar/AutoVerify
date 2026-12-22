@@ -1,3 +1,28 @@
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+@{
+    var pageTitle = ViewData["Title"]?.ToString();
+    var fullTitle = string.IsNullOrWhiteSpace(pageTitle) ? "AutoVerify — Used Car Marketplace & Independent Inspections" : $"{pageTitle} - AutoVerify";
+    var metaDescription = ViewData["Description"]?.ToString()
+        ?? "Explore used cars, connect with sellers, and request independent vehicle inspections through AutoVerify.";
+    var ogImagePath = ViewData["OgImage"]?.ToString() ?? Url.Content("~/assets/images/autoverify-og.png");
+    var ogImageUrl = ogImagePath.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+        ? ogImagePath
+        : $"{Context.Request.Scheme}://{Context.Request.Host}{ogImagePath}";
+    var canonicalUrl = $"{Context.Request.Scheme}://{Context.Request.Host}{Context.Request.Path}";
+    var supportEmail = Configuration["SiteContact:SupportEmail"];
+    var supportPhone = Configuration["SiteContact:SupportPhone"];
+    var officeAddress = Configuration["SiteContact:OfficeAddress"];
+    var socialLinks = new (string Label, string? Url)[]
+    {
+        ("Facebook", Configuration["SiteContact:SocialLinks:Facebook"]),
+        ("Instagram", Configuration["SiteContact:SocialLinks:Instagram"]),
+        ("LinkedIn", Configuration["SiteContact:SocialLinks:LinkedIn"]),
+        ("X", Configuration["SiteContact:SocialLinks:X"])
+    }.Where(item => !string.IsNullOrWhiteSpace(item.Url)).ToList();
+    var hasContactDetails = !string.IsNullOrWhiteSpace(supportEmail)
+        || !string.IsNullOrWhiteSpace(supportPhone)
+        || !string.IsNullOrWhiteSpace(officeAddress);
+}
 <!DOCTYPE html>
 <html lang="en">
 
@@ -5,7 +30,22 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
-    <title>@ViewData["Title"] - AutoVerify</title>
+    <title>@fullTitle</title>
+    <meta name="description" content="@metaDescription" />
+
+    <link rel="icon" type="image/svg+xml" href="~/favicon.svg" asp-append-version="true" />
+    <link rel="icon" type="image/x-icon" href="~/favicon.ico" asp-append-version="true" />
+
+    <meta property="og:site_name" content="AutoVerify" />
+    <meta property="og:type" content="@(ViewData["OgType"]?.ToString() ?? "website")" />
+    <meta property="og:title" content="@fullTitle" />
+    <meta property="og:description" content="@metaDescription" />
+    <meta property="og:url" content="@canonicalUrl" />
+    <meta property="og:image" content="@ogImageUrl" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="@fullTitle" />
+    <meta name="twitter:description" content="@metaDescription" />
+    <meta name="twitter:image" content="@ogImageUrl" />
 
     <!-- Bootstrap 5 -->
     <link href="~/lib/bootstrap/dist/css/bootstrap.min.css" rel="stylesheet" asp-append-version="true" />
@@ -154,6 +194,23 @@
             background-color: #ffffff;
             border-top: 1px solid var(--border-color);
         }
+
+        .page-footer a,
+        .page-footer a:visited {
+            color: var(--primary-blue);
+            text-decoration: underline;
+            font-weight: 500;
+        }
+
+        .page-footer a:hover {
+            color: var(--primary-hover);
+        }
+
+        .page-footer a:focus-visible {
+            outline: 2px solid var(--primary-blue);
+            outline-offset: 2px;
+            border-radius: 2px;
+        }
     </style>
 </head>
 
@@ -163,7 +220,13 @@
     <nav class="navbar navbar-expand-lg bg-white border-bottom sticky-top">
         <div class="container py-2">
 
-            <a class="navbar-brand d-flex align-items-center" asp-controller="Home" asp-action="Index">
+            <a class="navbar-brand d-flex align-items-center gap-2" asp-controller="Home" asp-action="Index">
+                <svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+                    <rect width="64" height="64" rx="14" fill="#1d3557" />
+                    <path d="M18 45L28 19h8l10 26h-6.5l-2-5.5h-11l-2 5.5H18zm10.5-11h7L32 24.5 28.5 34z" fill="#ffffff" />
+                    <circle cx="48" cy="46" r="10" fill="#13b3a6" />
+                    <path d="M43.5 46l3 3 6-6" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
                 <span class="brand-name fs-5">AutoVerify</span>
             </a>
 
@@ -202,7 +265,7 @@
                         @if (User.IsInRole("Buyer") && User.IsInRole("Seller"))
                         {
                             <li class="nav-item">
-                                <form asp-controller="Dashboard" asp-action="SetWorkspace" method="post" class="d-flex gap-1">
+                                <form asp-controller="Dashboard" asp-action="SetWorkspace" method="post" class="d-flex gap-1" aria-label="Workspace switcher">
                                     @Html.AntiForgeryToken()
                                     <button class="btn btn-sm btn-outline-primary" name="workspace" value="Buyer" type="submit">Buyer view</button>
                                     <button class="btn btn-sm btn-outline-primary" name="workspace" value="Seller" type="submit">Seller view</button>
@@ -211,7 +274,13 @@
                         }
                         @if (User.IsInRole("Buyer") || User.IsInRole("Seller"))
                         {
-                            <a class="btn btn-sm btn-outline-primary" asp-controller="Dashboard" asp-action="Messages">Messages</a>
+                            <li class="nav-item"><a class="nav-link" asp-controller="Payments" asp-action="History">Payment Verification Status</a></li>
+                            <li class="nav-item"><a class="btn btn-sm btn-outline-primary" asp-controller="Dashboard" asp-action="Messages">Messages</a></li>
+                        }
+                        @if (User.IsInRole("Administrator"))
+                        {
+                            <li class="nav-item"><a class="nav-link" asp-controller="Payments" asp-action="Review">Payment Verification Review</a></li>
+                            <li class="nav-item"><a class="nav-link" asp-controller="Payments" asp-action="Methods">Payment Methods</a></li>
                         }
                         <li class="nav-item ms-lg-2">
                             @{
@@ -253,13 +322,73 @@
     </nav>
 
     <!-- Page Content -->
+    @{
+        var currentController = ViewContext.RouteData.Values["controller"]?.ToString();
+        var currentAction = ViewContext.RouteData.Values["action"]?.ToString();
+        var isHomepage = string.Equals(currentController, "Home", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(currentAction, "Index", StringComparison.OrdinalIgnoreCase);
+        var isVehicleDetails = string.Equals(currentController, "Home", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(currentAction, "VehicleDetails", StringComparison.OrdinalIgnoreCase);
+        var hideBackNav = (ViewData["HideBackNav"] as bool?) == true || isHomepage || isVehicleDetails;
+        var backFallbackUrl = User.Identity?.IsAuthenticated == true
+            ? (User.IsInRole("Administrator") ? Url.Action("Admin", "Dashboard")
+                : User.IsInRole("Inspector") ? Url.Action("Inspector", "Dashboard")
+                : User.IsInRole("Seller") ? Url.Action("Seller", "Dashboard")
+                : User.IsInRole("Buyer") ? Url.Action("Buyer", "Dashboard")
+                : Url.Action("Index", "Home"))
+            : Url.Action("Index", "Home");
+    }
+    @if (!hideBackNav)
+    {
+        <div class="container pt-3">
+            <a href="@backFallbackUrl" class="btn btn-sm btn-outline-secondary js-safe-back" data-fallback-url="@backFallbackUrl">← Back</a>
+        </div>
+    }
     @RenderBody()
 
     <!-- Footer -->
-    <footer class="container page-footer border-top px-4 py-3 mt-5">
-        <div class="d-flex flex-wrap justify-content-between gap-2">
-            <span>© 2026 AutoVerify · Trusted vehicle marketplace</span>
-            <span>Used Car Marketplace & Inspection Management</span>
+    <footer class="container page-footer border-top px-4 py-4 mt-5">
+        <div class="row g-3 align-items-center">
+            <div class="col-md-6">
+                <div class="fw-semibold text-dark">AutoVerify</div>
+                <div class="small">Used Car Marketplace &amp; Independent Inspection Management</div>
+                @if (hasContactDetails)
+                {
+                    <div class="small mt-1">
+                        @if (!string.IsNullOrWhiteSpace(supportEmail))
+                        {
+                            <span class="me-3">Email: <a href="mailto:@supportEmail">@supportEmail</a></span>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(supportPhone))
+                        {
+                            <span class="me-3">Phone: @supportPhone</span>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(officeAddress))
+                        {
+                            <span>@officeAddress</span>
+                        }
+                    </div>
+                }
+            </div>
+            <div class="col-md-6 text-md-end">
+                <ul class="list-inline mb-1 small">
+                    <li class="list-inline-item"><a asp-controller="Home" asp-action="Index">Home</a></li>
+                    <li class="list-inline-item"><a href="/#how-it-works">How it works</a></li>
+                    <li class="list-inline-item"><a href="/#featured-cars">Browse cars</a></li>
+                    <li class="list-inline-item"><a asp-controller="Home" asp-action="Privacy">Privacy Policy</a></li>
+                    <li class="list-inline-item"><a asp-controller="Home" asp-action="Terms">Terms &amp; Conditions</a></li>
+                </ul>
+                @if (socialLinks.Count > 0)
+                {
+                    <ul class="list-inline mb-1 small">
+                        @foreach (var link in socialLinks)
+                        {
+                            <li class="list-inline-item"><a class="text-decoration-none" href="@link.Url" target="_blank" rel="noopener noreferrer">@link.Label</a></li>
+                        }
+                    </ul>
+                }
+                <div class="small">© 2026 AutoVerify · All rights reserved</div>
+            </div>
         </div>
     </footer>
 

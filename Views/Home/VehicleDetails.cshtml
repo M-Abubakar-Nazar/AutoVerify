@@ -1,11 +1,29 @@
 @model AutoVerifyMVC.Models.VehicleDetailsViewModel
 @{
     ViewData["Title"] = $"{Model.Vehicle.ModelYear} {Model.Vehicle.Make} {Model.Vehicle.Model}";
+    ViewData["Description"] = $"{Model.Vehicle.ModelYear} {Model.Vehicle.Make} {Model.Vehicle.Model} {Model.Vehicle.Trim} in {Model.Vehicle.Location} · PKR {Model.Vehicle.Price:N0} · {Model.Vehicle.MileageKm:N0} km. View specifications and inspection reports on AutoVerify.";
     var image = string.IsNullOrWhiteSpace(Model.Vehicle.ImagePath) ? Url.Content("~/assets/images/Default.png") : Model.Vehicle.ImagePath;
+    ViewData["OgImage"] = image;
+    var isAvailable = Model.Vehicle.Status == "Available";
+    var currentUserId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    var isOwnListing = !string.IsNullOrEmpty(currentUserId) && Model.Vehicle.SellerId == currentUserId;
+    var statusBadgeClass = Model.Vehicle.Status switch
+    {
+        "Available" => "text-bg-success",
+        "Reserved" => "text-bg-warning",
+        "Sold" => "text-bg-danger",
+        _ => "text-bg-secondary"
+    };
 }
 
 <main class="container py-5">
     <a asp-controller="Home" asp-action="Index" class="small text-decoration-none">← Back to marketplace</a>
+    @if (!isAvailable)
+    {
+        <div class="alert alert-info mt-3 mb-0" role="status">
+            <strong>@Model.Vehicle.Status vehicle — historical record.</strong> This listing is no longer available for new inquiries, messaging, or inspection requests. Authenticated users can still review its published inspection history below.
+        </div>
+    }
     <article class="card shadow-sm mt-3 mb-5 overflow-hidden">
         <div class="row g-0">
             <div class="col-lg-6">
@@ -21,7 +39,10 @@
                 }
             </div>
             <div class="col-lg-6"><div class="card-body p-4">
-                <p class="small text-uppercase fw-bold text-primary mb-1">Available vehicle</p>
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+                    <p class="small text-uppercase fw-bold text-primary mb-0">@(isAvailable ? "Available vehicle" : "Historical listing")</p>
+                    <span class="badge @statusBadgeClass">@Model.Vehicle.Status</span>
+                </div>
                 <h1 class="h2">@Model.Vehicle.ModelYear @Model.Vehicle.Make @Model.Vehicle.Model @Model.Vehicle.Trim</h1>
                 <p class="h4 text-primary">PKR @Model.Vehicle.Price.ToString("N0")</p>
                 <p>@Model.Vehicle.Description</p>
@@ -29,27 +50,69 @@
                     <dt class="col-5">Engine / capacity</dt><dd class="col-7">@Model.Vehicle.Engine · @(Model.Vehicle.EngineCapacityCc?.ToString("N0") ?? "Not provided") CC</dd>
                     <dt class="col-5">Powertrain</dt><dd class="col-7">@Model.Vehicle.FuelType@(Model.Vehicle.IsElectricVehicle ? " (EV)" : "")</dd>
                     <dt class="col-5">Transmission</dt><dd class="col-7">@Model.Vehicle.Transmission</dd>
+                    <dt class="col-5">Drivetrain</dt><dd class="col-7">@(Model.Vehicle.IsFourWheelDrive ? "4x4 / AWD" : "Standard")</dd>
                     <dt class="col-5">Mileage</dt><dd class="col-7">@Model.Vehicle.MileageKm.ToString("N0") km</dd>
                     <dt class="col-5">Body type</dt><dd class="col-7">@Model.Vehicle.BodyType</dd>
                     <dt class="col-5">Location</dt><dd class="col-7">@Model.Vehicle.Location</dd>
                     <dt class="col-5">Import status</dt><dd class="col-7">@(Model.Vehicle.IsImported ? "Seller-declared imported" : "Seller-declared local")</dd>
                 </dl>
-                @if (User.Identity?.IsAuthenticated != true)
+                @if (!isAvailable)
+                {
+                    <p class="small text-muted mb-0">New inspection requests and seller messages are disabled for @Model.Vehicle.Status.ToLowerInvariant() vehicles.</p>
+                }
+                else if (User.Identity?.IsAuthenticated != true)
                 {
                     <a class="btn btn-outline-primary" asp-controller="Account" asp-action="Login">Sign in to request an inspection and view reports</a>
                 }
+                else if (User.IsInRole("Buyer") && !isOwnListing && !string.IsNullOrWhiteSpace(Model.Vehicle.SellerId))
+                {
+                    <section id="inline-inspection-request" class="border rounded p-3 mt-3" aria-labelledby="request-inspection-heading">
+                        <h2 id="request-inspection-heading" class="h6 mb-2">Request an independent inspection</h2>
+                        @if (Model.HasActiveBuyerRequest)
+                        {
+                            <p class="small text-muted mb-2">You already have an active inspection request for this vehicle.</p>
+                            <a class="btn btn-sm btn-outline-primary" asp-controller="Dashboard" asp-action="Buyer">Track request in buyer dashboard</a>
+                        }
+                        else if (Model.EstimatedInspectionFee is not decimal fee)
+                        {
+                            <p class="small text-muted mb-0">The seller must add engine capacity (CC) before an inspection fee can be calculated.</p>
+                        }
+                        else
+                        {
+                            <p class="small mb-2">Estimated full buyer fee: <strong>PKR @fee.ToString("N0")</strong> (@Model.EstimatedInspectionCategory). Payment is requested only after the seller approves access and an admin assigns an inspector.</p>
+                            <form id="vehicle-details-inspection-form" data-ajax="true" asp-controller="Dashboard" asp-action="RequestInspection" method="post" class="row g-2">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="CarListingId" value="@Model.Vehicle.Id" />
+                                <div class="col-sm-6">
+                                    <label class="form-label small" for="detail-preferred-1">Preferred date 1</label>
+                                    <input id="detail-preferred-1" name="PreferredDate1At" type="datetime-local" class="form-control form-control-sm" min="@AutoVerifyMVC.Services.PakistanTime.NowLocal.AddMinutes(30).ToString("yyyy-MM-ddTHH:mm")" required />
+                                </div>
+                                <div class="col-sm-6">
+                                    <label class="form-label small" for="detail-preferred-2">Preferred date 2 (optional)</label>
+                                    <input id="detail-preferred-2" name="PreferredDate2At" type="datetime-local" class="form-control form-control-sm" min="@AutoVerifyMVC.Services.PakistanTime.NowLocal.AddMinutes(30).ToString("yyyy-MM-ddTHH:mm")" />
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label small" for="detail-inspection-message">Notes for seller (optional)</label>
+                                    <textarea id="detail-inspection-message" name="Message" class="form-control form-control-sm" maxlength="500" rows="2"></textarea>
+                                </div>
+                                <div class="col-12 d-flex flex-wrap align-items-center gap-2">
+                                    <button class="btn btn-primary btn-sm" type="submit">Request inspection</button>
+                                    <a class="btn btn-outline-secondary btn-sm" asp-controller="Dashboard" asp-action="Buyer">Open buyer dashboard</a>
+                                </div>
+                                <div id="detail-inspection-feedback" class="col-12 small" role="status" aria-live="polite"></div>
+                            </form>
+                        }
+                    </section>
+                    <form asp-controller="Dashboard" asp-action="MessageSeller" method="post" class="border rounded p-3 mt-3">
+                        @Html.AntiForgeryToken()<input type="hidden" name="ListingId" value="@Model.Vehicle.Id" />
+                        <label class="form-label" for="seller-message">Message the seller privately</label>
+                        <textarea class="form-control mb-2" id="seller-message" name="Body" maxlength="2000" rows="3" required></textarea>
+                        <button class="btn btn-outline-primary" type="submit">Send message</button>
+                    </form>
+                }
                 else if (User.IsInRole("Buyer"))
                 {
-                    <a class="btn btn-primary" asp-controller="Dashboard" asp-action="Buyer">Open buyer workspace to request an inspection</a>
-                    @if (Model.Vehicle.SellerId != User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value)
-                    {
-                        <form asp-controller="Dashboard" asp-action="MessageSeller" method="post" class="border rounded p-3 mt-3">
-                            @Html.AntiForgeryToken()<input type="hidden" name="ListingId" value="@Model.Vehicle.Id" />
-                            <label class="form-label" for="seller-message">Message the seller privately</label>
-                            <textarea class="form-control mb-2" id="seller-message" name="Body" maxlength="2000" rows="3" required></textarea>
-                            <button class="btn btn-outline-primary" type="submit">Send message</button>
-                        </form>
-                    }
+                    <a class="btn btn-outline-primary" asp-controller="Dashboard" asp-action="Buyer">Open buyer workspace</a>
                 }
                 @if (TempData["MessageSuccess"] is string messageSuccess) { <div class="alert alert-success mt-3">@messageSuccess</div> }
                 @if (TempData["MessageError"] is string messageError) { <div class="alert alert-danger mt-3">@messageError</div> }
@@ -90,3 +153,30 @@
         }
     </section>
 </main>
+
+@section Scripts {
+    <script src="~/lib/jquery/dist/jquery.min.js"></script>
+    <script nonce="@(Context.Items["CspNonce"])">
+        (() => {
+            const form = $('#vehicle-details-inspection-form');
+            if (!form.length) return;
+            const feedback = $('#detail-inspection-feedback');
+            const submitButton = form.find('button[type="submit"]');
+            form.on('submit', function (event) {
+                event.preventDefault();
+                submitButton.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Sending…');
+                feedback.removeClass('text-danger text-success alert alert-success p-2').text('Sending request…');
+                $.post(form.attr('action'), form.serialize())
+                    .done(result => {
+                        const nextSteps = result.nextSteps ? `<div class="mt-1">${result.nextSteps}</div>` : '';
+                        feedback.addClass('alert alert-success p-2 mb-0').html(`<strong>Thank you! ${result.message || 'Inspection request sent.'}</strong>${nextSteps}`);
+                        submitButton.text('Request sent');
+                    })
+                    .fail(xhr => {
+                        feedback.addClass('text-danger').text(xhr.responseJSON?.message || 'Could not send inspection request.');
+                        submitButton.prop('disabled', false).text('Request inspection');
+                    });
+            });
+        })();
+    </script>
+}

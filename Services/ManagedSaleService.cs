@@ -8,9 +8,6 @@ namespace AutoVerifyMVC.Services;
 
 public sealed class ManagedSaleService(ApplicationDbContext db, INotificationService notifications, UserManager<ApplicationUser> userManager) : IManagedSaleService
 {
-    private const decimal IndependentSalePenalty = 30_000m;
-    private const decimal VoluntaryCancellationPenalty = 10_000m;
-
     public async Task<(bool Succeeded, string Message)> RequestAsync(int listingId, string sellerId, bool accepted, CancellationToken cancellationToken = default)
     {
         if (!accepted) return (false, "Accept the bilingual draft agreement before requesting managed selling.");
@@ -51,8 +48,9 @@ public sealed class ManagedSaleService(ApplicationDbContext db, INotificationSer
         var item = await db.ManagedSaleCases.FirstOrDefaultAsync(row => row.Id == caseId && row.Status == "EvaluationRequested", cancellationToken);
         if (item is null) return (false, "This case is no longer awaiting evaluation.");
         item.EstimatedMarketValue = marketValue;
-        item.SuggestedAskMinimum = decimal.Round(marketValue * 1.04m, 2);
-        item.SuggestedAskMaximum = decimal.Round(marketValue * 1.05m, 2);
+        var askingGuide = ManagedSalePricingRules.CalculateSuggestedAskingPriceRange(marketValue);
+        item.SuggestedAskMinimum = askingGuide.Minimum;
+        item.SuggestedAskMaximum = askingGuide.Maximum;
         item.EvaluationAtUtc = DateTime.UtcNow;
         item.Status = "AwaitingSellerAcceptance";
         Stamp(item, adminId, "Admin saved preliminary estimated value and 4–5% suggested asking guide.");
@@ -78,6 +76,44 @@ public sealed class ManagedSaleService(ApplicationDbContext db, INotificationSer
         Stamp(item, sellerId, accept ? $"Seller accepted the evaluation guide and chose PKR {askingPrice:N0}." : "Seller declined the preliminary estimate.");
         if (!await SaveIfCurrentAsync(cancellationToken)) return (false, "This case changed concurrently. Refresh and review its current status.");
         return (true, accept ? "Estimate accepted. Admin will arrange a physical inspection." : "You declined the preliminary estimate.");
+    }
+
+    public async Task<(bool Succeeded, string Message)> RespondToExtensionAsync(int caseId, string sellerId, bool accept, CancellationToken cancellationToken = default)
+    {
+        var item = await db.ManagedSaleCases
+            .Include(row => row.CarListing)
+            .Include(row => row.Activities)
+            .FirstOrDefaultAsync(row => row.Id == caseId && row.SellerId == sellerId && row.Status == "ActiveMarketing", cancellationToken);
+        if (item is null || item.CarListing.Status == "Sold")
+            return (false, "This case is not eligible for an extension decision.");
+        if (item.MarketingStartedAtUtc is not DateTime started)
+            return (false, "Managed marketing has not started for this case.");
+
+        var now = DateTime.UtcNow;
+        var reminderOpensAt = started.AddDays(28);
+        var deadline = started.AddDays(30);
+        if (now < reminderOpensAt)
+            return (false, "The 15-day extension decision opens on Day 28 of the managed-sale period.");
+        if (now >= deadline)
+            return (false, "The decision deadline for the 15-day extension has passed.");
+        if (item.Activities.Any(a => a.EventType is "ExtensionAccepted" or "ExtensionDeclined"))
+            return (false, "Your extension decision has already been recorded.");
+
+        var eventType = accept ? "ExtensionAccepted" : "ExtensionDeclined";
+        var deadlineLocal = PakistanTime.ToPakistanTime(deadline).ToString("MMM d, yyyy h:mm tt");
+        var reason = accept
+            ? $"Seller accepted the additional 15-day free extension (effective after {deadlineLocal} PKT if unsold)."
+            : $"Seller declined the additional 15-day free extension; managed mandate ends on {deadlineLocal} PKT.";
+        Stamp(item, sellerId, reason, eventType);
+        if (!await SaveIfCurrentAsync(cancellationToken))
+            return (false, "This case changed concurrently. Refresh and review its current status.");
+
+        var notificationType = accept ? "ManagedSaleExtensionAccepted" : "ManagedSaleExtensionDeclined";
+        var notificationMessage = accept
+            ? $"You accepted the additional 15-day free listing and Sell It For Me extension. If your vehicle remains unsold on {deadlineLocal} PKT, the 15-day extension will activate automatically."
+            : $"You declined the additional 15-day extension. Your Sell It For Me mandate will end on {deadlineLocal} PKT if unsold.";
+        await notifications.SendAsync(sellerId, notificationType, notificationMessage, "ManagedSaleCase", item.Id, cancellationToken);
+        return (true, accept ? "Additional 15-day extension accepted." : "Additional 15-day extension declined.");
     }
 
     public async Task<(bool Succeeded, string Message)> RequestCancellationAsync(int caseId, string sellerId, string reason, CancellationToken cancellationToken = default)
@@ -114,11 +150,12 @@ public sealed class ManagedSaleService(ApplicationDbContext db, INotificationSer
         if (item.CarListing.EngineCapacityCc is not int cc) return (false, "Enter the vehicle engine CC before calculating its inspection expense.");
         item.InspectionExpense = InspectionFeeCalculator.Calculate(item.CarListing).Fee;
         item.MarketingStartedAtUtc = DateTime.UtcNow;
-        item.MandateEndsAtUtc = item.MarketingStartedAtUtc.Value.AddDays(45);
+        item.MandateEndsAtUtc = item.MarketingStartedAtUtc.Value.AddDays(30);
         item.Status = "ActiveMarketing";
-        Stamp(item, adminId, "Admin recorded the physical inspection expense and began the 45-day managed mandate.");
+        Stamp(item, adminId, "Admin recorded the physical inspection expense and began the initial 30-day managed mandate.");
         if (!await SaveIfCurrentAsync(cancellationToken)) return (false, "This case changed concurrently. Refresh and review its current status.");
-        await notifications.SendAsync(item.SellerId, "ManagedSaleMarketingStarted", $"Managed marketing has started. Recorded inspection expense: PKR {item.InspectionExpense:N0}. The mandate includes 30 days plus a 15-day free extension if unsold.", "ManagedSaleCase", item.Id, cancellationToken);
+        CarRepository.InvalidatePublicListings();
+        await notifications.SendAsync(item.SellerId, "ManagedSaleMarketingStarted", $"Managed marketing has started. Recorded inspection expense: PKR {item.InspectionExpense:N0}. The initial mandate lasts 30 days, with an optional 15-day free extension offered on Day 28 if unsold.", "ManagedSaleCase", item.Id, cancellationToken);
         return (true, "Physical inspection expense recorded and managed marketing started.");
     }
 
@@ -143,7 +180,7 @@ public sealed class ManagedSaleService(ApplicationDbContext db, INotificationSer
         Stamp(item, adminId, $"Admin recorded cleared buyer funds at PKR {salePrice:N0} and the commission/payout breakdown.");
         if (!await SaveIfCurrentAsync(cancellationToken)) return (false, "This case changed concurrently. Refresh and review its current status.");
         CarRepository.InvalidatePublicListings();
-        await notifications.SendAsync(item.SellerId, "ManagedSaleSettlementRecorded", $"Cleared sale PKR {salePrice:N0}; rate {quote.Rate:P2}; percentage commission PKR {quote.PercentageCommission:N0}; gross deduction PKR {quote.GrossCompanyDeduction:N0}; inspection expense PKR {quote.InspectionExpense:N0}; simulated net payout PKR {quote.SellerNetPayout:N0}, due within one day.", "ManagedSaleCase", item.Id, cancellationToken);
+        await notifications.SendAsync(item.SellerId, "ManagedSaleSettlementRecorded", $"Cleared sale PKR {salePrice:N0}; rate {quote.Rate:P2}; percentage commission PKR {quote.PercentageCommission:N0}; gross deduction PKR {quote.GrossCompanyDeduction:N0}; inspection expense PKR {quote.InspectionExpense:N0}; net payout PKR {quote.SellerNetPayout:N0}, due within one day.", "ManagedSaleCase", item.Id, cancellationToken);
         return (true, "Cleared sale and commission breakdown recorded; payout due within one day.");
     }
 
@@ -153,10 +190,10 @@ public sealed class ManagedSaleService(ApplicationDbContext db, INotificationSer
         if (item is null) return (false, "This case has no payout waiting to be recorded.");
         item.PaidOutAtUtc = DateTime.UtcNow;
         item.SettlementStatus = "PaidOut";
-        Stamp(item, adminId, "Admin recorded the simulated seller payout.");
+        Stamp(item, adminId, "Admin recorded the seller payout.");
         if (!await SaveIfCurrentAsync(cancellationToken)) return (false, "This payout was processed by another administrator. Refresh the case.");
-        await notifications.SendAsync(item.SellerId, "ManagedSalePayoutRecorded", $"Simulated seller payout of PKR {item.SellerNetPayout:N0} has been recorded.", "ManagedSaleCase", item.Id, cancellationToken);
-        return (true, "Simulated payout recorded.");
+        await notifications.SendAsync(item.SellerId, "ManagedSalePayoutRecorded", $"Seller payout of PKR {item.SellerNetPayout:N0} has been recorded.", "ManagedSaleCase", item.Id, cancellationToken);
+        return (true, "Payout recorded.");
     }
 
     public async Task<(bool Succeeded, string Message)> CloseWithSellerChargeAsync(int caseId, string eventType, string reason, string adminId, CancellationToken cancellationToken = default)
@@ -165,17 +202,17 @@ public sealed class ManagedSaleService(ApplicationDbContext db, INotificationSer
             return (false, "Choose one defined closure event and record its reason.");
         var item = await db.ManagedSaleCases.Include(row => row.CarListing).FirstOrDefaultAsync(row => row.Id == caseId && (row.Status == "ActiveMarketing" || row.Status == "ExtendedFreePeriod"), cancellationToken);
         if (item is null) return (false, "Only an active managed-sale mandate can be closed with a seller charge.");
-        var penalty = eventType == "IndependentSale" ? IndependentSalePenalty : VoluntaryCancellationPenalty;
         if (item.CarListing.EngineCapacityCc is not int cc) return (false, "Enter vehicle engine CC before calculating the inspection fee.");
         item.ClosureEvent = eventType;
-        item.PenaltyAmount = InspectionFeeCalculator.Calculate(item.CarListing).Fee + penalty;
+        item.PenaltyAmount = ManagedSalePricingRules.CalculateClosureCharge(
+            eventType, InspectionFeeCalculator.Calculate(item.CarListing).Fee);
         item.AdminDecisionReason = reason.Trim();
         item.Status = "ClosedWithSellerCharge";
         item.SettlementStatus = "SellerChargeRecorded";
         if (eventType == "IndependentSale") item.CarListing.Status = "Sold";
         Stamp(item, adminId, reason.Trim(), eventType);
         if (!await SaveIfCurrentAsync(cancellationToken)) return (false, "This case changed concurrently. Refresh and review its current status.");
-        if (eventType == "IndependentSale") CarRepository.InvalidatePublicListings();
+        CarRepository.InvalidatePublicListings();
         await notifications.SendAsync(item.SellerId, "ManagedSaleMandateClosed", $"Admin recorded {eventType} outcome; full inspection fee plus the applicable penalty totals PKR {item.PenaltyAmount:N0}. Reason: {item.AdminDecisionReason}", "ManagedSaleCase", item.Id, cancellationToken);
         return (true, "One closure outcome recorded; penalties were not stacked.");
     }

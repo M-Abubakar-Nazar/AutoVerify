@@ -24,10 +24,9 @@ public interface IInquiryRepository
     Task<int> CreateBuyerInspectionRequestAsync(CarInquiry request, CancellationToken cancellationToken = default);
 
     Task<bool> HasActiveBuyerRequestAsync(int carListingId, string buyerId, CancellationToken cancellationToken = default);
-    Task<int> CreateSellerInspectionRequestAsync(CarInquiry request, decimal sellerPayment, CancellationToken cancellationToken = default);
+    Task<int> CreateSellerInspectionRequestAsync(CarInquiry request, CancellationToken cancellationToken = default);
     Task<bool> DecideSellerRequestAsync(int inquiryId, string sellerId, bool approve, CancellationToken cancellationToken = default);
     Task<bool> AssignInspectorAsync(int inquiryId, string inspectorId, DateTime appointmentAtUtc, CancellationToken cancellationToken = default);
-    Task<bool> PayBuyerInspectionAsync(int inquiryId, string buyerId, CancellationToken cancellationToken = default);
     Task<bool> CancelBuyerInspectionAsync(int inquiryId, string buyerId, string reason, CancellationToken cancellationToken = default);
     Task<bool> CancelSellerInspectionAsync(int inquiryId, string sellerId, string reason, CancellationToken cancellationToken = default);
     Task<bool> StartInspectionAsync(int inquiryId, string inspectorId, CancellationToken cancellationToken = default);

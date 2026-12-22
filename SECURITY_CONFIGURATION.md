@@ -1,4 +1,4 @@
-# AutoVerify security configuration
+﻿# AutoVerify security configuration
 
 ## Local development
 
@@ -16,7 +16,7 @@ dotnet user-secrets set "Email:Smtp:UseSsl" "true"
 
 Development confirmation links use `https://localhost:7057`, the HTTPS URL in `Properties/launchSettings.json`. If you use a different HTTPS port, set `Email:PublicBaseUrl` to that trusted HTTPS origin.
 
-New registrations remain inactive until the email confirmation POST succeeds. If SMTP is not configured or delivery fails, the app reports that failure and provides a resend path; it does not activate the account. Existing accounts created before this change may also need **Resend verification**. Passwords must now be at least 12 characters and contain upper/lowercase letters, a digit and a symbol.
+New Buyer/Seller registrations are activated immediately after account creation and do not send a verification email. Login finds the Identity account by its email address, then signs in using its stored username, which also supports older accounts whose username is not the email. Email syntax validation and the 12-character password policy (upper/lowercase, digit, symbol) remain enabled. SMTP is still used for password reset messages. Disabling mailbox confirmation means the app cannot prove that a registrant controls the address; restore confirmation if that assurance is required.
 
 Administrator accounts must enroll an authenticator app at first sign-in before opening Admin pages. Save the one-time recovery codes securely.
 
@@ -35,3 +35,4 @@ The application requires secure SMTP, an HTTPS public origin, explicit allowed h
 The vehicle photo action accepts up to 45 MB to allow eight 5 MB files plus multipart overhead. Inspection reports accept up to 20 MB. If IIS Request Filtering rejects larger multipart requests first, set `requestFiltering/requestLimits/maxAllowedContentLength` in the deployed `web.config` to at least `47185920` bytes; retain the application-level limits.
 
 After configuring the production connection string and bootstrap administrator, run `dotnet ef database update` using the deployment identity, then start the site over HTTPS. Do not use a developer LocalDB connection for the IIS app pool.
+

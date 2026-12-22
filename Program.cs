@@ -1,5 +1,3 @@
-
-
 using AutoVerifyMVC.Data;
 using AutoVerifyMVC.Data.Repositories;
 using AutoVerifyMVC.Models;
@@ -11,10 +9,28 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
+using Microsoft.AspNetCore.HttpOverrides;
+
 using System.Threading.RateLimiting;
 using AutoVerifyMVC.Services;
 
+
 var builder = WebApplication.CreateBuilder(args);
+
+// Railway sets PORT; use it only when present so local runs keep launchSettings.json
+var railwayPort = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrWhiteSpace(railwayPort))
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{railwayPort}");
+}
+
+// Trust Railway's reverse proxy headers (X-Forwarded-Proto/For) so HTTPS and client IPs are correct
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 
 // MVC
 builder.Services.AddControllersWithViews(options =>
@@ -49,13 +65,24 @@ builder.Services.AddScoped<IPasswordValidator<ApplicationUser>, CommonPasswordVa
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddPolicy("auth-login", context => Partition(context, 5, TimeSpan.FromMinutes(15)));
+    options.OnRejected = async (context, token) =>
+    {
+        context.HttpContext.Response.ContentType = "text/html; charset=utf-8";
+        await context.HttpContext.Response.WriteAsync(
+            "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Too Many Requests - AutoVerify</title></head>" +
+            "<body style=\"font-family:system-ui,sans-serif;max-width:560px;margin:4rem auto;padding:1.5rem;\">" +
+            "<h1>Too many requests</h1><p>Please wait a few minutes before trying again.</p>" +
+            "<p><a href=\"/Account/Login\">Return to Login</a> · <a href=\"/\">Go to Homepage</a></p></body></html>",
+            token);
+    };
+    options.AddPolicy("auth-login", context => Partition(context, builder.Environment.IsDevelopment() ? 100 : 30, TimeSpan.FromMinutes(15)));
     options.AddPolicy("auth-register", context => Partition(context, 5, TimeSpan.FromHours(1)));
     options.AddPolicy("auth-email", context => Partition(context, 3, TimeSpan.FromHours(1)));
     options.AddPolicy("browse", context => Partition(context, 120, TimeSpan.FromMinutes(1)));
 });
 builder.Services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
 builder.Services.AddScoped<INotificationService, NotificationService>();
+builder.Services.AddScoped<PaymentVerificationService>();
 builder.Services.AddScoped<IListingPromotionService, ListingPromotionService>();
 builder.Services.AddScoped<IManagedSaleService, ManagedSaleService>();
 builder.Services.AddScoped<IInspectionReportService, InspectionReportService>();
@@ -71,10 +98,11 @@ builder.Services.AddScoped<IInquiryRepository, InquiryRepository>();
 builder.Services.AddScoped<IDashboardRepository, DashboardRepository>();
 builder.Services.AddScoped<IAdminRepository, AdminRepository>();
 
+// MySQL Database (Railway)
 // SQL Server Database
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseSqlServer(
-        builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseSqlServer(connectionString));
 
 // ASP.NET Core Identity
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
@@ -85,7 +113,7 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
     options.Password.RequireLowercase = true;
     options.Password.RequireNonAlphanumeric = true;
     options.User.RequireUniqueEmail = true;
-    options.SignIn.RequireConfirmedEmail = true;
+    options.SignIn.RequireConfirmedEmail = false;
     options.Lockout.AllowedForNewUsers = true;
     options.Lockout.MaxFailedAccessAttempts = 5;
     options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
@@ -117,7 +145,7 @@ if (!builder.Environment.IsDevelopment())
     var productionConnection = builder.Configuration.GetConnectionString("DefaultConnection");
     if (string.IsNullOrWhiteSpace(productionConnection)
         || productionConnection.Contains("(localdb)", StringComparison.OrdinalIgnoreCase))
-        throw new InvalidOperationException("Configure a production SQL Server connection through secure configuration; LocalDB is development-only.");
+        throw new InvalidOperationException("Configure a production database connection through secure configuration; LocalDB is development-only.");
     var publicBaseUrl = builder.Configuration["Email:PublicBaseUrl"];
     if (!Uri.TryCreate(publicBaseUrl, UriKind.Absolute, out var publicOrigin)
         || publicOrigin.Scheme != Uri.UriSchemeHttps || publicOrigin.AbsolutePath != "/"
@@ -142,15 +170,21 @@ using (var scope = app.Services.CreateScope())
     await IdentitySeeder.SeedRolesAsync(scope.ServiceProvider);
     await IdentitySeeder.SeedBootstrapAdministratorAsync(scope.ServiceProvider, app.Configuration);
     await CarDataSeeder.SeedAsync(scope.ServiceProvider);
+    await scope.ServiceProvider.GetRequiredService<PaymentVerificationService>().SeedPaymentMethodsAsync();
 }
 
 
 // Middleware
+// Must run first so HTTPS and client IP detection work behind Railway's proxy
+app.UseForwardedHeaders();
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Home/Error");
     app.UseHsts();
 }
+
+app.UseStatusCodePagesWithReExecute("/Home/StatusCode", "?code={0}");
 
 app.Use(async (context, next) =>
 {

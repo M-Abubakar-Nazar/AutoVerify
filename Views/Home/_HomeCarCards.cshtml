@@ -24,6 +24,10 @@
                     <div class="p-3 d-flex flex-column flex-grow-1">
                         <div class="d-flex justify-content-between gap-2 align-items-center mb-2">
                             <span class="badge text-bg-light border">@car.ModelYear</span>
+                            @if (car.IsManagedSale)
+                            {
+                                <span class="badge text-bg-primary">Sell It For Me</span>
+                            }
                             @if (car.IsPromotionActive)
                             {
                                 <span class="badge text-bg-warning">Promoted</span>
@@ -43,14 +47,21 @@
                             <span data-request-slot="@car.Id">
                                 @if (car.Status == "Available" && car.SellerId != null)
                                 {
-                                    <a class="btn btn-sm btn-outline-secondary" data-request-link="@car.Id" asp-controller="Account" asp-action="Login">Request inspection</a>
+                                    @if (User.Identity?.IsAuthenticated == true && User.IsInRole("Buyer"))
+                                    {
+                                        <a class="btn btn-sm btn-outline-secondary" data-request-link="@car.Id" asp-controller="Home" asp-action="VehicleDetails" asp-route-id="@car.Id" asp-fragment="inline-inspection-request">Request inspection</a>
+                                    }
+                                    else
+                                    {
+                                        <a class="btn btn-sm btn-outline-secondary" data-request-link="@car.Id" asp-controller="Account" asp-action="Login">Request inspection</a>
+                                    }
                                 }
                             </span>
                         </div>
                         @if (User.Identity?.IsAuthenticated == true && User.IsInRole("Buyer"))
                         {
                             var isFavorite = favoriteIds.Contains(car.Id);
-                            <form asp-controller="Dashboard" asp-action="ToggleFavorite" method="post" class="js-favorite-form mt-2">@Html.AntiForgeryToken()<input type="hidden" name="listingId" value="@car.Id" /><button class="btn btn-sm @(isFavorite ? "btn-warning" : "btn-outline-warning")" type="submit">@(isFavorite ? "Saved to favorites" : "Save to favorites")</button></form>
+                            <form asp-controller="Dashboard" asp-action="ToggleFavorite" method="post" data-ajax="true" class="js-favorite-form mt-2">@Html.AntiForgeryToken()<input type="hidden" name="listingId" value="@car.Id" /><button class="btn btn-sm @(isFavorite ? "btn-warning" : "btn-outline-warning")" type="submit">@(isFavorite ? "Saved to favorites" : "Save to favorites")</button></form>
                         }
                     </div>
                 </article>
